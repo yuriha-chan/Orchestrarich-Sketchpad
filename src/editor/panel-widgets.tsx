@@ -1,5 +1,5 @@
-import { useLayoutEffect, useState } from "react";
-import { AudioLines, Clock } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AudioLines, Clock, Variable } from "lucide-react";
 import type { Slot, SlotType } from "../core/slots/numeric-slots";
 import type {
   DurationPanelField,
@@ -251,6 +251,237 @@ export function ColorField({
   );
 }
 
+interface SlotChoice {
+  slot: Slot;
+  name: string;
+}
+
+function useSlotSource(
+  trackId: string,
+  type: SlotType,
+  boundSlotId: string | undefined,
+) {
+  const slots = useExperimentStore((state) => state.slots);
+  const tracks = useExperimentStore((state) => state.tracks);
+  const setSlotBinding = useExperimentStore((state) => state.setSlotBinding);
+  const { local, shared } = slotChoices(slots, tracks, trackId, type);
+  const selected = [...local, ...shared].find(
+    ({ slot }) => slot.id === boundSlotId,
+  );
+  return {
+    local,
+    shared,
+    selected,
+    missingBound: boundSlotId !== undefined && selected === undefined,
+    setSlotBinding,
+  };
+}
+
+function SlotSourcePicker({
+  label,
+  type,
+  boundSlotId,
+  local,
+  shared,
+  missingBound,
+  editable,
+  onSelect,
+}: {
+  label: string;
+  type: SlotType;
+  boundSlotId: string | undefined;
+  local: readonly SlotChoice[];
+  shared: readonly SlotChoice[];
+  missingBound: boolean;
+  editable: boolean;
+  onSelect: (slotId: string | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLSpanElement | null>(null);
+  const toggleRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const bound = boundSlotId !== undefined;
+
+  useEffect(() => {
+    if (!editable) {
+      setOpen(false);
+    }
+  }, [editable]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", handlePointerDown);
+    return () => window.removeEventListener("pointerdown", handlePointerDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    menuRef.current
+      ?.querySelector<HTMLButtonElement>(
+        '[role="menuitemradio"]:not(:disabled)',
+      )
+      ?.focus();
+  }, [open]);
+
+  const choose = (slotId: string | null) => {
+    onSelect(slotId);
+    setOpen(false);
+    toggleRef.current?.focus();
+  };
+
+  const moveFocus = (offset: number) => {
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitemradio"]:not(:disabled)',
+      ) ?? [],
+    );
+    if (items.length === 0) {
+      return;
+    }
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      current === -1
+        ? offset > 0
+          ? 0
+          : items.length - 1
+        : (current + offset + items.length) % items.length;
+    items[next]?.focus();
+  };
+
+  const optionClass = (selected: boolean) =>
+    `slot-source-option${selected ? " is-selected" : ""}`;
+
+  return (
+    <span
+      ref={rootRef}
+      className={`slot-source is-${type}`}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          event.stopPropagation();
+          setOpen(false);
+          toggleRef.current?.focus();
+        }
+      }}
+      onBlur={(event) => {
+        if (
+          open &&
+          !event.currentTarget.contains(event.relatedTarget as Node | null)
+        ) {
+          setOpen(false);
+        }
+      }}
+    >
+      <button
+        ref={toggleRef}
+        type="button"
+        className={`slot-source-toggle${bound ? " is-selected" : ""}`}
+        aria-label={`${label} source`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={!editable}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <Variable size={14} aria-hidden="true" />
+      </button>
+      <div
+        ref={menuRef}
+        className="slot-source-menu"
+        role="menu"
+        aria-label={`${label} source`}
+        hidden={!open}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            moveFocus(1);
+          } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            moveFocus(-1);
+          }
+        }}
+      >
+        <button
+          type="button"
+          role="menuitemradio"
+          aria-checked={!bound}
+          className={optionClass(!bound)}
+          onClick={() => choose(null)}
+        >
+          {type === "string" ? "Text" : "Number"}
+        </button>
+        {local.length > 0 ? (
+          <div
+            className="slot-source-group"
+            role="group"
+            aria-label="Track slots"
+          >
+            <span className="slot-source-heading" aria-hidden="true">
+              Track slots
+            </span>
+            {local.map(({ slot, name }) => (
+              <button
+                key={slot.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={boundSlotId === slot.id}
+                data-slot-id={slot.id}
+                className={optionClass(boundSlotId === slot.id)}
+                onClick={() => choose(slot.id)}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {shared.length > 0 ? (
+          <div
+            className="slot-source-group"
+            role="group"
+            aria-label="Shared slots"
+          >
+            <span className="slot-source-heading" aria-hidden="true">
+              Shared slots
+            </span>
+            {shared.map(({ slot, name }) => (
+              <button
+                key={slot.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={boundSlotId === slot.id}
+                data-slot-id={slot.id}
+                className={optionClass(boundSlotId === slot.id)}
+                onClick={() => choose(slot.id)}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {missingBound ? (
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked
+            data-slot-id={boundSlotId}
+            className={optionClass(true)}
+            disabled
+          >
+            {`${boundSlotId} (unavailable)`}
+          </button>
+        ) : null}
+      </div>
+    </span>
+  );
+}
+
 export function SlotPropertyField({
   placementId,
   field,
@@ -280,63 +511,49 @@ export function SlotPropertyField({
   ariaLabel: string;
   onCommit: (value: number) => void;
 }) {
-  const slots = useExperimentStore((state) => state.slots);
-  const tracks = useExperimentStore((state) => state.tracks);
-  const setSlotBinding = useExperimentStore((state) => state.setSlotBinding);
-  const { local, shared } = slotChoices(slots, tracks, trackId, "number");
-  const missingBound =
-    boundSlotId !== undefined &&
-    ![...local, ...shared].some(({ slot }) => slot.id === boundSlotId);
+  const source = useSlotSource(trackId, "number", boundSlotId);
+  const boundName =
+    source.selected?.name ??
+    (boundSlotId === undefined ? undefined : `${boundSlotId} (unavailable)`);
 
   return (
-    <div className="inspector-field">
-      <label htmlFor={`property-${placementId}-${field}-source`}>
-        {label}
-      </label>
-      <select
-        id={`property-${placementId}-${field}-source`}
-        className="rect-source"
-        aria-label={`${ariaLabel} source`}
-        value={boundSlotId ?? ""}
-        disabled={!editable}
-        onChange={(event) => {
-          const next = event.target.value;
-          setSlotBinding(placementId, field, next === "" ? null : next);
-        }}
-      >
-        <option value="">Number</option>
-        {local.length > 0 ? (
-          <optgroup label="Track slots">
-            {local.map(({ slot, name }) => (
-              <option key={slot.id} value={slot.id}>
-                {name}
-              </option>
-            ))}
-          </optgroup>
-        ) : null}
-        {shared.length > 0 ? (
-          <optgroup label="Shared slots">
-            {shared.map(({ slot, name }) => (
-              <option key={slot.id} value={slot.id}>
-                {name}
-              </option>
-            ))}
-          </optgroup>
-        ) : null}
-        {missingBound ? (
-          <option value={boundSlotId}>{`${boundSlotId} (unavailable)`}</option>
-        ) : null}
-      </select>
-      <PropertyNumber
-        key={`property-${field}-${placementId}-${valueKey}`}
-        value={roundTo(value, 3)}
-        min={min}
-        max={max}
-        step={step}
-        ariaLabel={ariaLabel}
-        disabled={!editable || boundSlotId !== undefined}
-        onCommit={onCommit}
-      />
+    <div
+      className="inspector-field slot-value-field is-number"
+      role="group"
+      aria-label={ariaLabel}
+    >
+      <div className="slot-value-header">
+        <span className="typed-badge is-number">Number</span>
+        <span className="slot-value-label">{label}</span>
+      </div>
+      <div className="slot-value-row">
+        {boundSlotId === undefined ? (
+          <PropertyNumber
+            key={`property-${field}-${placementId}-${valueKey}`}
+            value={roundTo(value, 3)}
+            min={min}
+            max={max}
+            step={step}
+            ariaLabel={ariaLabel}
+            disabled={!editable}
+            onCommit={onCommit}
+          />
+        ) : (
+          <span className="slot-value-name">{boundName}</span>
+        )}
+        <SlotSourcePicker
+          label={ariaLabel}
+          type="number"
+          boundSlotId={boundSlotId}
+          local={source.local}
+          shared={source.shared}
+          missingBound={source.missingBound}
+          editable={editable}
+          onSelect={(slotId) =>
+            source.setSlotBinding(placementId, field, slotId)
+          }
+        />
+      </div>
     </div>
   );
 }
@@ -366,13 +583,10 @@ export function StringPropertyField({
   ariaLabel: string;
   onCommit: (value: string) => void;
 }) {
-  const slots = useExperimentStore((state) => state.slots);
-  const tracks = useExperimentStore((state) => state.tracks);
-  const setSlotBinding = useExperimentStore((state) => state.setSlotBinding);
-  const { local, shared } = slotChoices(slots, tracks, trackId, "string");
-  const missingBound =
-    boundSlotId !== undefined &&
-    ![...local, ...shared].some(({ slot }) => slot.id === boundSlotId);
+  const source = useSlotSource(trackId, "string", boundSlotId);
+  const boundName =
+    source.selected?.name ??
+    (boundSlotId === undefined ? undefined : `${boundSlotId} (unavailable)`);
   const [draft, setDraft] = useState(value);
 
   useLayoutEffect(() => {
@@ -385,61 +599,54 @@ export function StringPropertyField({
   };
 
   return (
-    <div className="inspector-field">
-      <label htmlFor={`property-${placementId}-${field}-${slotEnabled ? "source" : "value"}`}>
-        {label}
-      </label>
-      {slotEnabled ? <select
-        id={`property-${placementId}-${field}-source`}
-        className="rect-source"
-        aria-label={`${ariaLabel} source`}
-        value={boundSlotId ?? ""}
-        disabled={!editable}
-        onChange={(event) => {
-          const next = event.target.value;
-          setSlotBinding(placementId, field, next === "" ? null : next);
-        }}
-      >
-        <option value="">Text</option>
-        {local.length > 0 ? (
-          <optgroup label="Track slots">
-            {local.map(({ slot, name }) => (
-              <option key={slot.id} value={slot.id}>
-                {name}
-              </option>
-            ))}
-          </optgroup>
+    <div
+      className="inspector-field slot-value-field is-string"
+      role="group"
+      aria-label={ariaLabel}
+    >
+      <div className="slot-value-header">
+        <span className="typed-badge is-string">String</span>
+        <span className="slot-value-label">{label}</span>
+      </div>
+      <div className="slot-value-row">
+        {slotEnabled && boundSlotId !== undefined ? (
+          <span className="slot-value-name">{boundName}</span>
+        ) : (
+          <input
+            id={`property-${placementId}-${field}-value`}
+            key={`property-${field}-${placementId}-${valueKey}`}
+            type="text"
+            className="inspector-number"
+            aria-label={ariaLabel}
+            value={draft}
+            disabled={
+              !editable || (slotEnabled && boundSlotId !== undefined)
+            }
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                commit();
+                event.currentTarget.blur();
+              }
+            }}
+          />
+        )}
+        {slotEnabled ? (
+          <SlotSourcePicker
+            label={ariaLabel}
+            type="string"
+            boundSlotId={boundSlotId}
+            local={source.local}
+            shared={source.shared}
+            missingBound={source.missingBound}
+            editable={editable}
+            onSelect={(slotId) =>
+              source.setSlotBinding(placementId, field, slotId)
+            }
+          />
         ) : null}
-        {shared.length > 0 ? (
-          <optgroup label="Shared slots">
-            {shared.map(({ slot, name }) => (
-              <option key={slot.id} value={slot.id}>
-                {name}
-              </option>
-            ))}
-          </optgroup>
-        ) : null}
-        {missingBound ? (
-          <option value={boundSlotId}>{`${boundSlotId} (unavailable)`}</option>
-        ) : null}
-      </select> : null}
-      <input
-        id={`property-${placementId}-${field}-value`}
-        key={`property-${field}-${placementId}-${valueKey}`}
-        type="text"
-        className="inspector-number"
-        aria-label={ariaLabel}
-        value={draft}
-        disabled={!editable || boundSlotId !== undefined}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            commit();
-            event.currentTarget.blur();
-          }
-        }}
-      />
+      </div>
     </div>
   );
 }
