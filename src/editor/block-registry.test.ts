@@ -19,7 +19,10 @@ import { ExecutionInstance } from "../core/blocks/runtime.ts";
 import { createStageStore } from "./stage-state";
 import { blockIcon } from "./icons";
 
-import dialogue from "../blocks/dialogue";
+import dialogue, {
+  DEFAULT_DIALOGUE_CHARS_PER_SECOND,
+  DEFAULT_DIALOGUE_MESSAGE,
+} from "../blocks/dialogue";
 import camera from "../blocks/camera";
 import sound from "../blocks/sound";
 import animation from "../blocks/animation";
@@ -84,7 +87,11 @@ describe("block registry", () => {
 
 describe("block data conversion", () => {
   it("creates each block's default data from its length", () => {
-    expect(dialogue.createData(2)).toEqual({ message: "lazy dog jumps ..." });
+    expect(dialogue.createData(2)).toEqual({
+      message: DEFAULT_DIALOGUE_MESSAGE,
+      x: 1, y: 5, w: 14, h: 3, rectUnit: "span",
+      charsPerSecond: DEFAULT_DIALOGUE_CHARS_PER_SECOND,
+    });
     expect(camera.createData(2)).toEqual({
       duration: 2,
       durationUnit: "beats",
@@ -193,7 +200,9 @@ describe("block data conversion", () => {
     const carried = camera.carryOver?.(duration);
     expect(carried).toEqual({ duration });
     expect(dialogue.convertFrom(carried ?? {}, 4)).toEqual({
-      message: "lazy dog jumps ...",
+      message: DEFAULT_DIALOGUE_MESSAGE,
+      x: 1, y: 5, w: 14, h: 3, rectUnit: "span",
+      charsPerSecond: DEFAULT_DIALOGUE_CHARS_PER_SECOND,
     });
     expect(addition.convertFrom(carried ?? {}, 4)).toEqual({
       inputA: 0,
@@ -295,7 +304,11 @@ describe("derived block panel", () => {
     expect(cameraSections[0].fields.map((field) => field.kind)).toEqual([
       "duration",
     ]);
-    expect(panelSections(blockDefinition("dialogue"))[0].fields).toHaveLength(1);
+    expect(
+      panelSections(blockDefinition("dialogue"))[0].fields.map(
+        (field) => field.key,
+      ),
+    ).toEqual(["message", "x", "y", "w", "h"]);
   });
 
   it("groups each declared field once without reordering within a section", () => {
@@ -344,6 +357,13 @@ describe("derived block panel", () => {
 
   it("derives slot properties from input and output fields", () => {
     expect(blockDefinition("rectangle").slotProperties).toEqual([
+      { key: "x", label: "X", direction: "input", type: "number" },
+      { key: "y", label: "Y", direction: "input", type: "number" },
+      { key: "w", label: "Width", direction: "input", type: "number" },
+      { key: "h", label: "Height", direction: "input", type: "number" },
+    ]);
+    expect(blockDefinition("dialogue").slotProperties).toEqual([
+      { key: "message", label: "Message", direction: "input", type: "string" },
       { key: "x", label: "X", direction: "input", type: "number" },
       { key: "y", label: "Y", direction: "input", type: "number" },
       { key: "w", label: "Width", direction: "input", type: "number" },

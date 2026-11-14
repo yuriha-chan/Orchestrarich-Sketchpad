@@ -24,6 +24,11 @@ import type {
   StageRectangle,
 } from "../core/blocks/presentation.ts";
 import { DEFAULT_RECT_COLOR } from "../blocks/rectangle";
+import {
+  DEFAULT_DIALOGUE_CHARS_PER_SECOND,
+  DEFAULT_DIALOGUE_MESSAGE,
+  type DialogueData,
+} from "../blocks/dialogue";
 
 const freshBlockLookup = vi.hoisted(() => ({
   definition: null as import("../blocks/block-definition").BlockDefinition | null,
@@ -60,6 +65,7 @@ type PlacementOverrides = Omit<Partial<Placement>, "kind" | "data" | "start" | "
   h?: number;
   rectUnit?: RectUnit;
   color?: Vec3;
+  charsPerSecond?: number;
   inputA?: number;
   inputB?: number;
   slotBindings?: Partial<Record<string, string>>;
@@ -82,6 +88,7 @@ function placement(overrides: PlacementOverrides = {}): Placement {
     h,
     rectUnit,
     color,
+    charsPerSecond,
     inputA,
     inputB,
     slotBindings,
@@ -96,11 +103,24 @@ function placement(overrides: PlacementOverrides = {}): Placement {
     ...(slotBindings === undefined ? {} : { slotBindings }),
     ...rest,
   };
+  if (kind === "dialogue") {
+    return {
+      ...base,
+      kind,
+      data: {
+        message: DEFAULT_DIALOGUE_MESSAGE,
+        x: x ?? 0,
+        y: y ?? 0,
+        w: w ?? 1,
+        h: h ?? 1,
+        rectUnit: rectUnit ?? "span",
+        charsPerSecond: charsPerSecond ?? DEFAULT_DIALOGUE_CHARS_PER_SECOND,
+        ...(data as Partial<DialogueData> | undefined),
+      },
+    };
+  }
   if (data !== undefined) {
     return { ...base, kind, data };
-  }
-  if (kind === "dialogue") {
-    return { ...base, kind, data: { message: "lazy dog jumps ..." } };
   }
   const durationFields = {
     duration: duration ?? 1,
@@ -663,7 +683,9 @@ describe("TimelineSession", () => {
       (instance) => instance.placement.id === "rect",
     )!;
     expect(
-      run.stage.getState().items.filter((item) => item.layer === "screen"),
+      run.stage
+        .getState()
+        .items.filter((item) => item.type === "rectangle"),
     ).toEqual([
       {
         type: "rectangle",
@@ -683,7 +705,9 @@ describe("TimelineSession", () => {
     expect(run.snapshot()?.time).toBe(0);
     expect(run.blockState("rect")).toBe("completed");
     expect(
-      run.stage.getState().items.filter((item) => item.layer === "screen"),
+      run.stage
+        .getState()
+        .items.filter((item) => item.type === "rectangle"),
     ).toHaveLength(1);
 
     run.advanceDialogue("gate");
@@ -1161,7 +1185,7 @@ describe("TimelineSession", () => {
     const dialogue = stagePrimitive(run, instance.id) as StageDialogueCard;
     expect(dialogue).toMatchObject({
       type: "dialogue",
-      layer: "card",
+      layer: "screen",
       text: "lazy dog jumps ...",
       label: "Dialogue @0",
     });
@@ -1187,7 +1211,7 @@ describe("TimelineSession", () => {
     )!;
     expect(stagePrimitive(run, instance.id)).toMatchObject({
       type: "dialogue",
-      layer: "card",
+      layer: "screen",
       text: "The cat sleeps.",
     });
     run.session.dispose();
@@ -1203,7 +1227,7 @@ describe("TimelineSession", () => {
     )!;
     expect(stagePrimitive(run, instance.id)).toMatchObject({
       type: "dialogue",
-      layer: "card",
+      layer: "screen",
       text: "",
     });
     run.session.dispose();
@@ -1234,7 +1258,7 @@ describe("TimelineSession", () => {
     )!;
     expect(stagePrimitive(run, instance.id)).toMatchObject({
       type: "dialogue",
-      layer: "card",
+      layer: "screen",
       text: "Hello from a slot",
     });
     run.session.dispose();
@@ -1264,10 +1288,258 @@ describe("TimelineSession", () => {
     )!;
     expect(stagePrimitive(run, instance.id)).toMatchObject({
       type: "dialogue",
-      layer: "card",
+      layer: "screen",
       text: "",
     });
     run.session.dispose();
+  });
+
+  it("places dialogue on the stage with span geometry resolved from slots", () => {
+    const run = setup(
+      [
+        placement({
+          id: "line",
+          slotBindings: { x: "left", y: "top", w: "width", h: "height" },
+        }),
+      ],
+      120,
+      createStageStore(),
+      [
+        numericSlot("left", DEFAULT_TRACKS[0].id, [
+          { boundary: 0, path: [], value: 3 },
+        ]),
+        numericSlot("top", DEFAULT_TRACKS[0].id, [
+          { boundary: 0, path: [], value: 2 },
+        ]),
+        numericSlot("width", DEFAULT_TRACKS[0].id, [
+          { boundary: 0, path: [], value: 4 },
+        ]),
+        numericSlot("height", DEFAULT_TRACKS[0].id, [
+          { boundary: 0, path: [], value: 5 },
+        ]),
+      ],
+    );
+
+    run.session.start();
+
+    const instance = run.startedInstances.find(
+      (started) => started.placement.id === "line",
+    )!;
+    expect(stagePrimitive(run, instance.id)).toMatchObject({
+      type: "dialogue",
+      layer: "screen",
+      x: 3,
+      y: 2,
+      w: 4,
+      h: 5,
+      unit: "span",
+    });
+    run.session.dispose();
+  });
+
+  it("keeps dialogue pixel geometry absolute", () => {
+    const run = setup([
+      placement({
+        id: "line",
+        data: {
+          message: "Hi",
+          x: 10,
+          y: 20,
+          w: 30,
+          h: 40,
+          rectUnit: "pixels",
+          charsPerSecond: DEFAULT_DIALOGUE_CHARS_PER_SECOND,
+        },
+      }),
+    ]);
+
+    run.session.start();
+
+    const instance = run.startedInstances.find(
+      (started) => started.placement.id === "line",
+    )!;
+    expect(stagePrimitive(run, instance.id)).toMatchObject({
+      type: "dialogue",
+      layer: "screen",
+      x: 10,
+      y: 20,
+      w: 30,
+      h: 40,
+      unit: "pixels",
+    });
+    run.session.dispose();
+  });
+
+  it("reveals dialogue text progressively and finishes at the authored speed", async () => {
+    const run = setup([
+      placement({
+        id: "line",
+        data: {
+          message: "abcd",
+          x: 0,
+          y: 0,
+          w: 1,
+          h: 1,
+          rectUnit: "span",
+          charsPerSecond: 10,
+        },
+      }),
+    ]);
+
+    run.session.start();
+
+    const instance = run.startedInstances.find(
+      (started) => started.placement.id === "line",
+    )!;
+    const dialogue = () => stagePrimitive(run, instance.id) as StageDialogueCard;
+    expect(dialogue()).toMatchObject({ text: "abcd", revealed: 0 });
+    expect(vi.getTimerCount()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(dialogue().revealed).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(dialogue().revealed).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(dialogue().revealed).toBe(4);
+    expect(vi.getTimerCount()).toBe(0);
+
+    run.advanceDialogue("line");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.blockState("line")).toBe("completed");
+    run.session.dispose();
+  });
+
+  it("allows an empty dialogue to complete immediately without a timer", async () => {
+    const run = setup([
+      placement({
+        id: "line",
+        data: {
+          message: "",
+          x: 0,
+          y: 0,
+          w: 1,
+          h: 1,
+          rectUnit: "span",
+          charsPerSecond: 10,
+        },
+      }),
+    ]);
+
+    run.session.start();
+
+    const instance = run.startedInstances.find(
+      (started) => started.placement.id === "line",
+    )!;
+    expect(stagePrimitive(run, instance.id)).toMatchObject({
+      type: "dialogue",
+      text: "",
+      revealed: 0,
+    });
+    expect(vi.getTimerCount()).toBe(0);
+
+    run.advanceDialogue("line");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.blockState("line")).toBe("completed");
+    run.session.dispose();
+  });
+
+  it("clears the typewriter timer when the dialogue is confirmed", async () => {
+    const run = setup([
+      placement({
+        id: "line",
+        data: {
+          message: "a long message",
+          x: 0,
+          y: 0,
+          w: 1,
+          h: 1,
+          rectUnit: "span",
+          charsPerSecond: 1,
+        },
+      }),
+    ]);
+
+    run.session.start();
+    expect(vi.getTimerCount()).toBe(1);
+
+    run.advanceDialogue("line");
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(run.stage.getState().items).toEqual([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.blockState("line")).toBe("completed");
+    run.session.dispose();
+  });
+
+  it("clears a pending typewriter timer on disposal", () => {
+    const run = setup([
+      placement({
+        id: "line",
+        data: {
+          message: "a long message",
+          x: 0,
+          y: 0,
+          w: 1,
+          h: 1,
+          rectUnit: "span",
+          charsPerSecond: 1,
+        },
+      }),
+    ]);
+
+    run.session.start();
+    expect(vi.getTimerCount()).toBe(1);
+
+    run.session.dispose();
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(run.stage.getState().items).toEqual([]);
+    expect(run.finalized).toEqual(["line"]);
+  });
+
+  it("keeps typewriter timers independent for simultaneous dialogue executions", async () => {
+    const text = {
+      message: "abcd",
+      x: 0,
+      y: 0,
+      w: 1,
+      h: 1,
+      rectUnit: "span" as const,
+    };
+    const run = setup([
+      placement({ id: "slow", data: { ...text, charsPerSecond: 10 } }),
+      placement({
+        id: "fast",
+        trackId: DEFAULT_TRACKS[1].id,
+        data: { ...text, charsPerSecond: 20 },
+      }),
+    ]);
+
+    run.session.start();
+    expect(vi.getTimerCount()).toBe(2);
+
+    const slow = run.startedInstances.find(
+      (started) => started.placement.id === "slow",
+    )!;
+    const fast = run.startedInstances.find(
+      (started) => started.placement.id === "fast",
+    )!;
+    const dialogue = (instance: ExecutionInstance) =>
+      stagePrimitive(run, instance.id) as StageDialogueCard;
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(dialogue(slow).revealed).toBe(1);
+    expect(dialogue(fast).revealed).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(dialogue(slow).revealed).toBe(3);
+    expect(dialogue(fast).revealed).toBe(text.message.length);
+    expect(vi.getTimerCount()).toBe(1);
+
+    run.session.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("uses the latest string initialization at or before the dialogue start", () => {

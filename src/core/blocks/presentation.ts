@@ -3,9 +3,15 @@ export type StageLayer = "screen" | "card";
 export interface StageDialogueCard {
   readonly id: string;
   readonly type: "dialogue";
-  readonly layer: "card";
+  readonly layer: "screen";
   readonly label: string;
   readonly text: string;
+  readonly revealed: number;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly unit: StageRectUnit;
   readonly confirm: () => void;
 }
 
@@ -50,6 +56,7 @@ export interface StageActions {
   readonly addDialogue: (card: StageDialogueCard) => void;
   readonly addAnimation: (card: StageAnimationCard) => void;
   readonly addRectangle: (rectangle: StageRectangle) => void;
+  readonly updateDialogueReveal: (id: string, revealed: number) => void;
   readonly updateAnimationPlayback: (
     id: string,
     playback: StageAnimationPlayback,

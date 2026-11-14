@@ -1,16 +1,14 @@
-import type {
-  BlockDefinitionSpec,
-  NumberLimits,
-} from "./block-definition";
-import { numberInput } from "./block-inputs";
+import type { BlockDefinitionSpec } from "./block-definition";
 import { TimedExecution, type ExecutionContext } from "../core/blocks/runtime.ts";
 import type { Placement } from "../core/blocks/placement.ts";
-import type {
-  RectGeometry,
-  RectUnit,
-  Vec3,
-} from "../core/blocks/geometry.ts";
-import { convertRectUnit } from "../core/blocks/geometry.ts";
+import type { RectGeometry, Vec3 } from "../core/blocks/geometry.ts";
+import {
+  DEFAULT_RECT_GEOMETRY,
+  RECT_GEOMETRY_NOTE,
+  rectGeometryInputs,
+  rectGeometryUnitField,
+} from "./rect-geometry-data";
+export { DEFAULT_RECT_GEOMETRY } from "./rect-geometry-data";
 import {
   durationCarry,
   durationField,
@@ -20,19 +18,12 @@ import {
 } from "./duration-data";
 export const DEFAULT_RECT_COLOR: Vec3 = [219, 39, 119];
 
-export const DEFAULT_RECT_GEOMETRY: RectGeometry = {
-  x: 0,
-  y: 0,
-  w: 1,
-  h: 1,
-  rectUnit: "span",
-};
-
 export interface RectangleData extends DurationData, RectGeometry {
   color: Vec3;
 }
 
 const duration = durationField<RectangleData>();
+const geometry = rectGeometryInputs<RectangleData>();
 
 class RectangleExecution extends TimedExecution {
   constructor(block: Placement<RectangleData>, context: ExecutionContext) {
@@ -46,10 +37,10 @@ class RectangleExecution extends TimedExecution {
       id: this.id,
       type: "rectangle",
       layer: "screen",
-      x: xInput.resolve(block, context.readSlot),
-      y: yInput.resolve(block, context.readSlot),
-      w: wInput.resolve(block, context.readSlot),
-      h: hInput.resolve(block, context.readSlot),
+      x: geometry.x.resolve(block, context.readSlot),
+      y: geometry.y.resolve(block, context.readSlot),
+      w: geometry.w.resolve(block, context.readSlot),
+      h: geometry.h.resolve(block, context.readSlot),
       unit: data.rectUnit,
       color: data.color,
     });
@@ -59,37 +50,6 @@ class RectangleExecution extends TimedExecution {
     super.terminate();
     this.context.stage.remove(this.id);
   }
-}
-
-function chooseRectUnit(
-  data: RectangleData,
-  unit: RectUnit,
-  stageSpan: number,
-): RectangleData {
-  if (data.rectUnit === unit || stageSpan <= 0) {
-    return data;
-  }
-  return { ...data, ...convertRectUnit(data, unit, stageSpan) };
-}
-
-function geometryLimits(data: RectangleData, minimumSpan: number): NumberLimits {
-  return data.rectUnit === "pixels"
-    ? { min: minimumSpan === 0 ? 0 : 1, max: 4096, step: 1 }
-    : { min: minimumSpan, max: 512, step: 0.25 };
-}
-
-function commitGeometry(
-  data: RectangleData,
-  key: "x" | "y" | "w" | "h",
-  value: number,
-): RectangleData {
-  if (!Number.isFinite(value)) {
-    return data;
-  }
-  if (key === "x" || key === "y") {
-    return value < 0 ? data : { ...data, [key]: value };
-  }
-  return value <= 0 ? data : { ...data, [key]: value };
 }
 
 function commitColor(data: RectangleData, color: Vec3): RectangleData {
@@ -106,72 +66,16 @@ function commitColor(data: RectangleData, color: Vec3): RectangleData {
   };
 }
 
-const xInput = numberInput<RectangleData>({
-  kind: "number",
-  section: "input",
-  key: "x",
-  label: "X",
-  slot: true,
-  min: 0,
-  max: 512,
-  step: 0.25,
-  value: (data) => data.x,
-  commit: (data, value) => commitGeometry(data, "x", value),
-  limits: (data) => geometryLimits(data, 0),
-});
-
-const yInput = numberInput<RectangleData>({
-  kind: "number",
-  section: "input",
-  key: "y",
-  label: "Y",
-  slot: true,
-  min: 0,
-  max: 512,
-  step: 0.25,
-  value: (data) => data.y,
-  commit: (data, value) => commitGeometry(data, "y", value),
-  limits: (data) => geometryLimits(data, 0),
-});
-
-const wInput = numberInput<RectangleData>({
-  kind: "number",
-  section: "input",
-  key: "w",
-  label: "Width",
-  slot: true,
-  min: 0.25,
-  max: 512,
-  step: 0.25,
-  value: (data) => data.w,
-  commit: (data, value) => commitGeometry(data, "w", value),
-  limits: (data) => geometryLimits(data, 0.25),
-});
-
-const hInput = numberInput<RectangleData>({
-  kind: "number",
-  section: "input",
-  key: "h",
-  label: "Height",
-  slot: true,
-  min: 0.25,
-  max: 512,
-  step: 0.25,
-  value: (data) => data.h,
-  commit: (data, value) => commitGeometry(data, "h", value),
-  limits: (data) => geometryLimits(data, 0.25),
-});
-
 const rectangle: BlockDefinitionSpec<RectangleData> = {
   kind: "rectangle",
   label: "Rectangle",
   color: "#db2777",
   icon: "Square",
   fields: [
-    xInput,
-    yInput,
-    wInput,
-    hInput,
+    geometry.x,
+    geometry.y,
+    geometry.w,
+    geometry.h,
     {
       kind: "color",
       section: "block",
@@ -181,36 +85,13 @@ const rectangle: BlockDefinitionSpec<RectangleData> = {
       commit: commitColor,
     },
     duration,
-    {
-      kind: "choice",
-      section: "block",
-      key: "units",
-      label: "Units",
-      value: (data) => data.rectUnit,
-      enabled: (context) => context.stageSpan > 0,
-      choices: [
-        {
-          value: "span",
-          label: "Span",
-          icon: "Grid2x2",
-          commit: (data, context) =>
-            chooseRectUnit(data, "span", context.stageSpan),
-        },
-        {
-          value: "pixels",
-          label: "Pixels",
-          icon: "Monitor",
-          commit: (data, context) =>
-            chooseRectUnit(data, "pixels", context.stageSpan),
-        },
-      ],
-    },
+    rectGeometryUnitField<RectangleData>(),
     {
       kind: "note",
       section: "block",
       key: "note",
       label: "Note",
-      text: "Span units follow the stage grid; pixels stay fixed when the stage resizes.",
+      text: RECT_GEOMETRY_NOTE,
     },
   ],
   createData: (length) => ({

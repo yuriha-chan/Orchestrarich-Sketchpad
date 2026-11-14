@@ -6,18 +6,38 @@ import type {
   StageRectangle,
 } from "./stage-state";
 
+function stageSize(unit: StageDialogueCard["unit"], value: number): string {
+  return unit === "span"
+    ? `calc(var(--stage-span) * ${value})`
+    : `${value}px`;
+}
+
 export function DialogueStage({ card }: { readonly card: StageDialogueCard }) {
+  const characters = Array.from(card.text);
+  const complete = card.revealed >= characters.length;
   return (
-    <div className="stage-dialogue">
+    <div
+      className="stage-dialogue"
+      style={{
+        left: stageSize(card.unit, card.x),
+        top: stageSize(card.unit, card.y),
+        width: stageSize(card.unit, card.w),
+        height: stageSize(card.unit, card.h),
+      }}
+    >
       <span className="stage-tag">
         <MessageSquare size={12} aria-hidden="true" />
         {card.label}
       </span>
-      <p className="stage-dialogue-text">{card.text}</p>
-      <button type="button" className="stage-ok" onClick={card.confirm}>
-        <Check size={14} aria-hidden="true" />
-        OK
-      </button>
+      <p className="stage-dialogue-text">
+        {characters.slice(0, card.revealed).join("")}
+      </p>
+      {complete ? (
+        <button type="button" className="stage-ok" onClick={card.confirm}>
+          <Check size={14} aria-hidden="true" />
+          OK
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -80,18 +100,14 @@ export function AnimationStage({ card }: { readonly card: StageAnimationCard }) 
 }
 
 export function RectangleStage({ rectangle }: { readonly rectangle: StageRectangle }) {
-  const size = (value: number): string =>
-    rectangle.unit === "span"
-      ? `calc(var(--stage-span) * ${value})`
-      : `${value}px`;
   return (
     <div
       className="stage-rect"
       style={{
-        left: size(rectangle.x),
-        top: size(rectangle.y),
-        width: size(rectangle.w),
-        height: size(rectangle.h),
+        left: stageSize(rectangle.unit, rectangle.x),
+        top: stageSize(rectangle.unit, rectangle.y),
+        width: stageSize(rectangle.unit, rectangle.w),
+        height: stageSize(rectangle.unit, rectangle.h),
         background: `rgb(${rectangle.color[0]}, ${rectangle.color[1]}, ${rectangle.color[2]})`,
       }}
     />

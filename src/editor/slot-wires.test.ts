@@ -207,7 +207,7 @@ describe("slotWires", () => {
     });
 
     expect(slotWires(rows, [line], layout)).toEqual([
-      { key: "line:message", x: 75, blockBottomY: 38, slotY: 180, type: "string" },
+      { key: "line:message", x: 45, blockBottomY: 38, slotY: 180, type: "string" },
     ]);
   });
 

@@ -35,6 +35,14 @@ export function createStageStore() {
     addRectangle: (rectangle: StageRectangle) => set((state) => ({
       items: [...state.items, rectangle],
     })),
+    updateDialogueReveal: (id: string, revealed: number) =>
+      set((state) => ({
+        items: state.items.map((item) =>
+          item.id === id && item.type === "dialogue"
+            ? { ...item, revealed }
+            : item,
+        ),
+      })),
     updateAnimationPlayback: (id: string, playback: StageAnimationPlayback) =>
       set((state) => ({
         items: state.items.map((item) =>
