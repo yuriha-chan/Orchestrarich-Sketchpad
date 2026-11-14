@@ -524,6 +524,12 @@ body {
   color: #94a3b8;
 }
 
+.field-validation {
+  margin: 0;
+  font-size: 12px;
+  color: #b91c1c;
+}
+
 @media (max-width: 900px) {
   .staging-area {
     flex-direction: column;

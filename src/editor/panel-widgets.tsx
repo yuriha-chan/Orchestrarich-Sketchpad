@@ -651,6 +651,62 @@ export function StringPropertyField({
   );
 }
 
+export function TextField({
+  placementId,
+  field,
+  label,
+  value,
+  error,
+  editable,
+  onCommit,
+}: {
+  placementId: string;
+  field: string;
+  label: string;
+  value: string;
+  error: string | null;
+  editable: boolean;
+  onCommit: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+
+  useLayoutEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  const commit = () => {
+    onCommit(draft);
+    setDraft(value);
+  };
+
+  return (
+    <div className="inspector-field">
+      <label htmlFor={`property-${placementId}-${field}-text`}>{label}</label>
+      <input
+        id={`property-${placementId}-${field}-text`}
+        type="text"
+        className="inspector-number"
+        aria-label={label}
+        aria-invalid={error !== null}
+        value={draft}
+        disabled={!editable}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.currentTarget.blur();
+          }
+        }}
+      />
+      {error === null ? null : (
+        <p className="field-validation" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function OutputSlotField({
   placementId,
   field,

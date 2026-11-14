@@ -46,6 +46,14 @@ export interface StringPanelField<T> extends PanelFieldBase {
   readonly commit: (data: T, value: string) => T;
 }
 
+export interface TextPanelField<T> extends PanelFieldBase {
+  readonly kind: "text";
+  readonly section: "input" | "block";
+  readonly value: (data: T) => string;
+  readonly commit: (data: T, value: string) => T;
+  readonly error?: (data: T) => string | null;
+}
+
 export interface ColorPanelField<T> extends PanelFieldBase {
   readonly kind: "color";
   readonly section: "block";
@@ -115,6 +123,7 @@ export interface CustomPanelField<T> extends PanelFieldBase {
 export type PanelField<T> =
   | NumberPanelField<T>
   | StringPanelField<T>
+  | TextPanelField<T>
   | ColorPanelField<T>
   | DurationPanelField<T>
   | FadesPanelField<T>
@@ -155,13 +164,33 @@ export interface PanelSectionView<T> {
 
 const PANEL_SECTIONS: readonly PanelSection[] = ["input", "block", "output"];
 
+export function effectiveFields<T>(
+  definition: BlockDefinition<T>,
+  data: T,
+): readonly PanelField<T>[] {
+  const dynamic = definition.dynamicFields?.(data) ?? [];
+  return dynamic.length === 0
+    ? definition.fields
+    : [...definition.fields, ...dynamic];
+}
+
+export function effectiveSlotProperties<T>(
+  definition: BlockDefinition<T>,
+  data: T,
+): readonly SlotProperty[] {
+  return deriveSlotProperties(effectiveFields(definition, data));
+}
+
 export function panelSections<T>(
   definition: BlockDefinition<T>,
+  data?: T,
 ): readonly PanelSectionView<T>[] {
+  const fields =
+    data === undefined ? definition.fields : effectiveFields(definition, data);
   return PANEL_SECTIONS.flatMap((section) => {
-    const fields = definition.fields.filter((field) => field.section === section);
-    return section === "block" || fields.length > 0
-      ? [{ section, fields }]
+    const sectionFields = fields.filter((field) => field.section === section);
+    return section === "block" || sectionFields.length > 0
+      ? [{ section, fields: sectionFields }]
       : [];
   });
 }
@@ -229,6 +258,8 @@ export interface BlockDefinition<T = unknown> {
   readonly icon: IconName;
   readonly slotProperties: readonly SlotProperty[];
   readonly fields: readonly PanelField<T>[];
+  readonly dynamicFields?: (data: T) => readonly PanelField<T>[];
+  readonly validate?: (data: T) => string | null;
   readonly createData: (length: number) => T;
   readonly carryOver?: (data: T) => CarryOver;
   readonly convertFrom: (carry: CarryOver, length: number) => T;

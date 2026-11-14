@@ -200,6 +200,15 @@ export class TimelineSession {
   }
 
   start(): void {
+    const invalidBlocks = this.placements.flatMap((placement) => {
+      const message = blockDefinition(placement.kind).validate?.(placement.data);
+      return message === null || message === undefined
+        ? []
+        : [`${placement.id}: ${message}`];
+    });
+    if (invalidBlocks.length > 0) {
+      throw new Error(`Invalid block data: ${invalidBlocks.join(", ")}`);
+    }
     const slots = this.slots;
     const invalidTypes = validateSlotTypes(
       slots,

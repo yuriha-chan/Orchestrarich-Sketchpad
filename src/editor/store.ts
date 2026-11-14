@@ -30,6 +30,7 @@ import {
 } from "./loops";
 import type { WorkspaceId } from "./workspaces";
 import { blockDefinition } from "../blocks/builtin-blocks";
+import { effectiveSlotProperties } from "../blocks/block-definition";
 import { compilePlacement, phaseOffsets } from "./execution-definition";
 import {
   initializationPathKey,
@@ -471,7 +472,7 @@ export const useExperimentStore = create<ExperimentState>()(
           const data = definition.convertFrom(carry, block.length);
           if (!phasesRespectLoops({ ...block, kind, data }, allLoops(state.loops))) return block;
           const retainedBindings: Partial<Record<string, string>> = {};
-          for (const property of definition.slotProperties) {
+          for (const property of effectiveSlotProperties(definition, data)) {
             const slotId = block.slotBindings?.[property.key];
             if (slotId === undefined) {
               continue;
@@ -502,7 +503,29 @@ export const useExperimentStore = create<ExperimentState>()(
       set((state) => {
         editBlock(state, id, (block) => {
           const data = update(block.data);
-          if (phasesRespectLoops({ ...block, data }, allLoops(state.loops))) block.data = data;
+          if (!phasesRespectLoops({ ...block, data }, allLoops(state.loops))) {
+            return;
+          }
+          const previousProperties = effectiveSlotProperties(
+            blockDefinition(block.kind),
+            block.data,
+          );
+          block.data = data;
+          const properties = effectiveSlotProperties(
+            blockDefinition(block.kind),
+            data,
+          );
+          if (block.slotBindings !== undefined) {
+            const keys = new Set(properties.map((property) => property.key));
+            for (const property of previousProperties) {
+              if (!keys.has(property.key)) {
+                delete block.slotBindings[property.key];
+              }
+            }
+            if (Object.keys(block.slotBindings).length === 0) {
+              delete block.slotBindings;
+            }
+          }
         });
       }),
     addSlot: (trackId, type = "number") =>
@@ -589,9 +612,10 @@ export const useExperimentStore = create<ExperimentState>()(
     setSlotBinding: (id, key, slotId) =>
       set((state) => {
         editBlock(state, id, (block) => {
-          const property = blockDefinition(block.kind).slotProperties.find(
-            (candidate) => candidate.key === key,
-          );
+          const property = effectiveSlotProperties(
+            blockDefinition(block.kind),
+            block.data,
+          ).find((candidate) => candidate.key === key);
           if (property === undefined) {
             return;
           }

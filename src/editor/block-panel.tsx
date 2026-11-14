@@ -16,6 +16,7 @@ import {
   PropertyNumber,
   SlotPropertyField,
   StringPropertyField,
+  TextField,
 } from "./panel-widgets";
 
 export interface BlockPanelProps {
@@ -41,7 +42,7 @@ export function BlockPanel({
   update,
   setCooperativeSkip,
 }: BlockPanelProps) {
-  const sections = panelSections(definition);
+  const sections = panelSections(definition, block.data);
   return (
     <div className="block-panel">
       {sections.map((section, index) => (
@@ -158,6 +159,18 @@ function FieldView({
         </div>
       );
     }
+    case "text":
+      return (
+        <TextField
+          placementId={block.id}
+          field={field.key}
+          label={field.label}
+          value={field.value(block.data)}
+          error={field.error?.(block.data) ?? null}
+          editable={editable}
+          onCommit={(value) => update((data) => field.commit(data, value))}
+        />
+      );
     case "color":
       return (
         <ColorField

@@ -1,5 +1,6 @@
 import type { Placement, SlotProperty } from "./model";
 import { blockDefinition, boundSlotProperties } from "../blocks/builtin-blocks";
+import { effectiveSlotProperties } from "../blocks/block-definition";
 import { blockLoopEdges, type LoopNode } from "./loops";
 import { rowTop, type TimelineRow } from "./timeline-rows";
 import {
@@ -56,9 +57,10 @@ export function slotWires(
   const columns = new Map<number, PendingBlock[]>();
 
   for (const block of blocks) {
-    const properties = blockDefinition(block.kind).slotProperties.filter(
-      (property) => property.direction === "input",
-    );
+    const properties = effectiveSlotProperties(
+      blockDefinition(block.kind),
+      block.data,
+    ).filter((property) => property.direction === "input");
     if (properties.length === 0) {
       continue;
     }

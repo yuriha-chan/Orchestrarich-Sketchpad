@@ -1,5 +1,8 @@
 import type { BlockDefinition } from "./block-definition";
-import { packBlockDefinition } from "./block-definition";
+import {
+  effectiveSlotProperties,
+  packBlockDefinition,
+} from "./block-definition";
 import type {
   BoundSlotProperty,
   SlotDirection,
@@ -12,6 +15,7 @@ import animation from "./animation";
 import wait from "./wait";
 import rectangle from "./rectangle";
 import addition from "./addition";
+import calculate from "./calculate";
 
 export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
   packBlockDefinition(dialogue),
@@ -21,6 +25,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
   packBlockDefinition(wait),
   packBlockDefinition(rectangle),
   packBlockDefinition(addition),
+  packBlockDefinition(calculate),
 ];
 
 export function blockDefinition(kind: string): BlockDefinition {
@@ -40,7 +45,8 @@ export function boundSlotProperties(
     return [];
   }
   const bound: BoundSlotProperty[] = [];
-  for (const property of blockDefinition(placement.kind).slotProperties) {
+  const definition = blockDefinition(placement.kind);
+  for (const property of effectiveSlotProperties(definition, placement.data)) {
     if (property.direction !== direction) {
       continue;
     }

@@ -58,6 +58,7 @@ describe("block registry", () => {
       "wait",
       "rectangle",
       "addition",
+      "calculate",
     ]);
   });
 

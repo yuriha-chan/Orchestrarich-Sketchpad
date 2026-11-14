@@ -45,6 +45,7 @@ import {
   toInteger,
 } from "./model";
 import { BLOCK_DEFINITIONS, blockDefinition, boundSlotProperties } from "../blocks/builtin-blocks";
+import { effectiveSlotProperties } from "../blocks/block-definition";
 import type { TimelineGesture, TimelineGestureTarget } from "../blocks/block-definition";
 import { PropertyNumber, slotDisplayName } from "./panel-widgets";
 import { BlockPanel } from "./block-panel";
@@ -1698,7 +1699,7 @@ function SlotParameterPopup({
   }, [blockRect, anchorX]);
 
   const definition = blockDefinition(block.kind);
-  const slotProperties = definition.slotProperties;
+  const slotProperties = effectiveSlotProperties(definition, block.data);
   const properties = slotProperties.filter(
     (property) => property.type === slotType,
   );
