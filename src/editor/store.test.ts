@@ -2319,7 +2319,7 @@ describe("global ripple insertion geometry", () => {
       followingId,
     ]);
     expect(blockById(beforeId)).toMatchObject({ start: 0, length: 2 });
-    expect(blockById(endingId)).toMatchObject({ start: 2, length: 3 });
+    expect(blockById(endingId)).toMatchObject({ start: 2, length: 1 });
     expect(blockById(crossingId)).toMatchObject({ start: 2, length: 6 });
     expect(blockById(startingId)).toMatchObject({ start: 5, length: 2 });
     expect(blockById(followingId)).toMatchObject({ start: 7, length: 2 });
@@ -2533,6 +2533,35 @@ describe("global ripple insertion media geometry", () => {
     expect(phasesOf("sound", id)).toEqual([
       { index: 0, offset: 0, length: 4 },
       { index: 1, offset: 4, length: 4 },
+    ]);
+  });
+
+  it("leaves a media block ending at the insertion fixed with fades and synced duration unchanged", () => {
+    const id = createAnimation(DEFAULT_TRACKS[1].id, 0, 6);
+    editData(id, (data) => ({
+      ...(data as MediaData),
+      duration: 6,
+      syncBeatsToCellSpan: true,
+      fadeIn: 2,
+      fadeOut: 2,
+    }));
+
+    expect(rippleInsert(toInteger(6), toInteger(2))).toBe(true);
+
+    expect(requiredBlock(id)).toMatchObject({
+      start: 0,
+      length: 6,
+      data: {
+        duration: 6,
+        syncBeatsToCellSpan: true,
+        fadeIn: 2,
+        fadeOut: 2,
+      },
+    });
+    expect(phasesOf("animation", id)).toEqual([
+      { index: 0, offset: 0, length: 2 },
+      { index: 1, offset: 2, length: 2 },
+      { index: 2, offset: 4, length: 2 },
     ]);
   });
 

@@ -267,9 +267,10 @@ function rippleBlocks(
   for (const block of blocks) {
     const originalStart = block.start;
     const originalLength = block.length;
+    const originalEnd = originalStart + originalLength;
     const start = toInteger(mapInserted(originalStart, position, amount));
     const end = toInteger(
-      mapInserted(originalStart + originalLength, position, amount),
+      originalEnd > position ? originalEnd + amount : originalEnd,
     );
     const length = toInteger(end - start);
     if (length > originalLength) {
@@ -634,6 +635,7 @@ export const useExperimentStore = create<ExperimentState>()(
               toInteger(target.start + target.length),
               toInteger(missing),
             );
+            target.length = toInteger(target.length + missing);
           }
           commitBlockData(target, definition.onLengthChange?.(data, target.length) ?? data, definition);
         });

@@ -521,6 +521,7 @@ describe("dialogue data edits and ripple", () => {
 
     const following = createPlacementAt(DEFAULT_TRACKS[0].id, "addition", 2, 1);
     const crossing = createPlacementAt(DEFAULT_TRACKS[1].id, "addition", 1, 3);
+    const peer = createPlacementAt(DEFAULT_TRACKS[2].id, "addition", 0, 2);
     const loopId = addLoopSpan(0, 6);
     const initialized = addSlot(null, "number");
     useExperimentStore
@@ -532,6 +533,7 @@ describe("dialogue data edits and ripple", () => {
     expect(requiredBlock(id)).toMatchObject({ start: 0, length: 3 });
     expect(requiredBlock(following)).toMatchObject({ start: 3, length: 1 });
     expect(requiredBlock(crossing)).toMatchObject({ start: 1, length: 4 });
+    expect(requiredBlock(peer)).toMatchObject({ start: 0, length: 2 });
     expect(useExperimentStore.getState().loops[0]).toMatchObject({
       id: loopId,
       start: 0,
@@ -606,11 +608,12 @@ describe("dialogue data edits and ripple", () => {
         .getState()
         .rippleInsert(toInteger(26), toInteger(2)),
     ).toBe(true);
-    expect(dataOf(finalEnd).phaseLengths).toEqual([2, 2, 4]);
+    expect(requiredBlock(finalEnd)).toMatchObject({ start: 20, length: 6 });
+    expect(dataOf(finalEnd).phaseLengths).toEqual([2, 2, 2]);
     expect(phasesOf(finalEnd)).toEqual([
       { index: 0, offset: 0, length: 2 },
       { index: 1, offset: 2, length: 2 },
-      { index: 2, offset: 4, length: 4 },
+      { index: 2, offset: 4, length: 2 },
     ]);
   });
 });

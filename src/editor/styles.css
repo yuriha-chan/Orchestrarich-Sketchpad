@@ -1631,6 +1631,78 @@ body {
   background: #fef2f2;
 }
 
+.insert-space-dialog {
+  width: min(320px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 18px 48px rgb(15 23 42 / 0.28);
+}
+
+.insert-space-dialog::backdrop {
+  background: rgb(15 23 42 / 0.4);
+}
+
+.insert-space-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+
+.insert-space-dialog-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.insert-space-dialog-field {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.insert-space-dialog-count {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+}
+
+.insert-space-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.insert-space-dialog-button {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 6px 12px;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.insert-space-dialog-button.is-primary {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.insert-space-dialog-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .context-menu-separator {
   height: 1px;
   margin: 4px 2px;

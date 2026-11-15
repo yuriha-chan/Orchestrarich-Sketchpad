@@ -1,5 +1,23 @@
 # Consultation Ledger
 
+## Insert-space context menu
+
+- User correction: "1 inserting at block end => no block resize\n2 do not put explanation row in the context menu\n3 count should be put in dialog. who like to edit a text field inside the context menu???".
+- This supersedes block-end-inclusive insertion and inline count UI. Blocks ending
+  exactly at insertion stay unchanged; crossing blocks still expand. Loop and
+  initialization mapping are unchanged. Automatic expansion on adding dialogue
+  markers remains an explicit target resize plus global ripple, not incidental
+  block-end growth. Replace inline menu form/explanation with an action opening
+  a separate count dialog. No unresolved question; implementation authorized.
+- User request: "commit; then add context menu for inserting space".
+- Completed dialogue/ripple work committed as `df5fa48`.
+- Existing timeline grid context menu records clicked logical cell time and offers
+  Add loop. Existing `rippleInsert(position, amount)` supports global insertion.
+- User answer: "enter the number of cells". Provide a positive integer cell-count
+  control in the grid context menu, then dispatch the existing ripple operation.
+- Menu implementation unblocked. Existing ripple coordinate, loop,
+  crossing-span, and slot rules remain settled.
+
 ## Reader runtime checkpoint
 
 - Scope: bridge the supplied reader to existing dialogue phase execution and

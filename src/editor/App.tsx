@@ -48,6 +48,7 @@ import { BLOCK_DEFINITIONS, blockDefinition, boundSlotProperties } from "../bloc
 import { effectiveSlotProperties } from "../blocks/block-definition";
 import type { TimelineGesture, TimelineGestureTarget } from "../blocks/block-definition";
 import { PropertyNumber, slotDisplayName } from "./panel-widgets";
+import { InsertSpaceDialog } from "./insert-space-menu";
 import { BlockPanel } from "./block-panel";
 import { BlockIcon } from "./icons";
 import { useExperimentStore } from "./store";
@@ -166,6 +167,7 @@ type MenuState =
   | {
       readonly kind: "grid";
       readonly time: number;
+      readonly insertionPosition: Integer;
       readonly x: number;
       readonly y: number;
     }
@@ -242,6 +244,7 @@ export function App() {
   const addLoopAtCell = useExperimentStore((state) => state.addLoopAtCell);
   const removeLoop = useExperimentStore((state) => state.removeLoop);
   const setLoopBoundary = useExperimentStore((state) => state.setLoopBoundary);
+  const rippleInsert = useExperimentStore((state) => state.rippleInsert);
   const gridColumns = useExperimentStore((state) => state.gridColumns);
   const gridRows = useExperimentStore((state) => state.gridRows);
   const setGridColumns = useExperimentStore((state) => state.setGridColumns);
@@ -252,6 +255,7 @@ export function App() {
   const setWorkspace = useExperimentStore((state) => state.setWorkspace);
   const [creation, setCreation] = useState<CreationState | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [insertionDialog, setInsertionDialog] = useState<Integer | null>(null);
   const [renamingTrackId, setRenamingTrackId] = useState<string | null>(null);
   const [slotDrag, setSlotDrag] = useState<SlotDragState | null>(null);
   const [columnCount, setColumnCount] = useState(INITIAL_COLUMNS);
@@ -365,6 +369,7 @@ export function App() {
       return;
     }
     setMenu(null);
+    setInsertionDialog(null);
     setRenamingTrackId(null);
   }, [editable]);
 
@@ -766,7 +771,16 @@ export function App() {
     }
     const rect = event.currentTarget.getBoundingClientRect();
     const time = Math.max(0, cellAtX(layout, event.clientX - rect.left));
-    setMenu({ kind: "grid", time, x: event.clientX, y: event.clientY });
+    const insertionPosition = toInteger(
+      boundaryAtX(layout, event.clientX - rect.left),
+    );
+    setMenu({
+      kind: "grid",
+      time,
+      insertionPosition,
+      x: event.clientX,
+      y: event.clientY,
+    });
   };
 
   const openLoopContextMenu = (
@@ -1489,16 +1503,16 @@ export function App() {
         <div
           className="context-menu"
           role="menu"
-          aria-label={`Timeline actions at ${menu.time}`}
+          aria-label={`Timeline actions at ${menu.insertionPosition}`}
           style={{
             left: clamp(menu.x, 8, window.innerWidth - 228),
-            top: clamp(menu.y, 8, window.innerHeight - 72),
+            top: clamp(menu.y, 8, window.innerHeight - 130),
           }}
           onPointerDown={(event) => event.stopPropagation()}
           onContextMenu={(event) => event.preventDefault()}
         >
           <div className="context-menu-title">
-            <Repeat size={12} aria-hidden="true" />t={menu.time}
+            <Repeat size={12} aria-hidden="true" />t={menu.insertionPosition}
           </div>
           <div className="context-menu-separator" role="separator" />
           <button
@@ -1512,6 +1526,19 @@ export function App() {
           >
             <Repeat size={14} aria-hidden="true" />
             Add loop
+          </button>
+          <div className="context-menu-separator" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            className="context-menu-item"
+            onClick={() => {
+              setInsertionDialog(menu.insertionPosition);
+              setMenu(null);
+            }}
+          >
+            <Plus size={14} aria-hidden="true" />
+            Insert space…
           </button>
         </div>
       ) : null}
@@ -1630,6 +1657,14 @@ export function App() {
             Remove track
           </button>
         </div>
+      ) : null}
+      {insertionDialog !== null ? (
+        <InsertSpaceDialog
+          position={insertionDialog}
+          editable={editable}
+          onInsert={rippleInsert}
+          onClose={() => setInsertionDialog(null)}
+        />
       ) : null}
       {slotDrag !== null ? (
         <>
