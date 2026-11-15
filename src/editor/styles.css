@@ -244,6 +244,12 @@ body {
   color: #86198f;
 }
 
+.typed-badge.is-value {
+  border-color: #c4b5fd;
+  background: linear-gradient(90deg, #dbeafe, #fae8ff);
+  color: #5b21b6;
+}
+
 .slot-value-label {
   min-width: 0;
   overflow: hidden;

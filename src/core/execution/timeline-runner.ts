@@ -73,7 +73,7 @@ export type SkipHandler = (
   reason: SkipReason,
 ) => void | Promise<void>;
 
-export type BlockOutputs = Readonly<Record<string, number>>;
+export type BlockOutputs = Readonly<Record<string, number | string>>;
 
 export interface BlockStartResult {
   readonly execution: Promise<void | BlockOutputs>;

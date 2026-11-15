@@ -1,9 +1,17 @@
-import type { Slot } from "../core/slots/numeric-slots";
+import type { Slot, SlotType } from "../core/slots/numeric-slots";
 import type { Track } from "./model";
 
 export type TimelineRow =
   | { kind: "track"; trackId: string }
-  | { kind: "slot"; slotId: string };
+  | { kind: "slot"; slotId: string; type: SlotType };
+
+function slotRow(slot: Slot): TimelineRow {
+  return {
+    kind: "slot",
+    slotId: slot.id,
+    type: slot.type,
+  };
+}
 
 export function timelineRows(
   tracks: readonly Track[],
@@ -15,14 +23,14 @@ export function timelineRows(
     rows.push({ kind: "track", trackId: track.id });
     for (const slot of slots) {
       if (slot.trackId === track.id) {
-        rows.push({ kind: "slot", slotId: slot.id });
+        rows.push(slotRow(slot));
       }
     }
   }
 
   for (const slot of slots) {
     if (slot.trackId === null) {
-      rows.push({ kind: "slot", slotId: slot.id });
+      rows.push(slotRow(slot));
     }
   }
 

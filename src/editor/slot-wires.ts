@@ -1,3 +1,4 @@
+import type { SlotType } from "../core/slots/numeric-slots";
 import type { Placement, SlotProperty } from "./model";
 import { blockDefinition, boundSlotProperties } from "../blocks/builtin-blocks";
 import { effectiveSlotProperties } from "../blocks/block-definition";
@@ -23,7 +24,7 @@ export interface SlotWire {
   readonly x: number;
   readonly blockBottomY: number;
   readonly slotY: number;
-  readonly type: SlotProperty["type"];
+  readonly type: SlotType;
 }
 
 interface PendingBlock {
@@ -36,12 +37,12 @@ interface PendingBlock {
 
 function rowIndices(rows: readonly TimelineRow[]) {
   const trackRows = new Map<string, number>();
-  const slotRows = new Map<string, number>();
+  const slotRows = new Map<string, { index: number; type: SlotType }>();
   rows.forEach((row, index) => {
     if (row.kind === "track") {
       trackRows.set(row.trackId, index);
     } else {
-      slotRows.set(row.slotId, index);
+      slotRows.set(row.slotId, { index, type: row.type });
     }
   });
   return { trackRows, slotRows };
@@ -99,17 +100,17 @@ export function slotWires(
     for (const entry of column) {
       for (const property of entry.properties) {
         const slotId = entry.bindings?.[property.key];
-        const slotIndex =
+        const slotRow =
           slotId === undefined ? undefined : slotRows.get(slotId);
-        if (slotId !== undefined && slotIndex !== undefined) {
+        if (slotId !== undefined && slotRow !== undefined) {
           wires.push({
             key: `${entry.blockId}:${property.key}`,
             x: columnLeft + (laneWidth * (lane + 1)) / (laneCount + 1),
             blockBottomY: entry.blockBottomY,
             slotY:
-              rowTop(rows, slotIndex, layout.trackHeight, layout.slotHeight) +
+              rowTop(rows, slotRow.index, layout.trackHeight, layout.slotHeight) +
               layout.slotHeight / 2,
-            type: property.type,
+            type: slotRow.type,
           });
         }
         lane += 1;
@@ -126,7 +127,7 @@ export interface OutputWire {
   readonly blockCenterY: number;
   readonly gapX: number;
   readonly slotY: number;
-  readonly type: SlotProperty["type"];
+  readonly type: SlotType;
 }
 
 export function outputWires(
@@ -152,9 +153,9 @@ export function outputWires(
       layout.blockInset,
       blockLoopEdges(layout.loops, block.start, block.length),
     );
-    for (const { key, slotId, type } of outputs) {
-      const slotIndex = slotRows.get(slotId);
-      if (slotIndex === undefined) {
+    for (const { key, slotId } of outputs) {
+      const slotRow = slotRows.get(slotId);
+      if (slotRow === undefined) {
         continue;
       }
       wires.push({
@@ -165,9 +166,9 @@ export function outputWires(
           layout.trackHeight / 2,
         gapX: anchorGapCenter(layout.layout, assignmentTime),
         slotY:
-          rowTop(rows, slotIndex, layout.trackHeight, layout.slotHeight) +
+          rowTop(rows, slotRow.index, layout.trackHeight, layout.slotHeight) +
           layout.slotHeight / 2,
-        type,
+        type: slotRow.type,
       });
     }
   }

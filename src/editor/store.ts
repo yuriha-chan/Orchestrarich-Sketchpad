@@ -33,6 +33,7 @@ import { blockDefinition } from "../blocks/builtin-blocks";
 import { effectiveSlotProperties } from "../blocks/block-definition";
 import { compilePlacement, phaseOffsets } from "./execution-definition";
 import {
+  acceptsSlotType,
   initializationPathKey,
   type Slot,
   type SlotType,
@@ -478,7 +479,7 @@ export const useExperimentStore = create<ExperimentState>()(
               continue;
             }
             const slot = state.slots.find((candidate) => candidate.id === slotId);
-            if (slot !== undefined && slot.type === property.type) {
+            if (slot !== undefined && acceptsSlotType(property.type, slot.type)) {
               retainedBindings[property.key] = slotId;
             }
           }
@@ -631,7 +632,7 @@ export const useExperimentStore = create<ExperimentState>()(
           const slot = state.slots.find((candidate) => candidate.id === slotId);
           if (
             slot === undefined ||
-            slot.type !== property.type ||
+            !acceptsSlotType(property.type, slot.type) ||
             (slot.trackId !== null && slot.trackId !== block.trackId)
           ) {
             return;

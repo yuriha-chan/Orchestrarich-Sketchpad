@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  acceptsSlotType,
   validateNumericSlotReads,
   validateNumericSlotWrites,
+  validateSlotTypes,
   type NumericSlot,
   type NumericSlotRead,
   type NumericSlotWrite,
+  type Slot,
+  type SlotTypeBinding,
 } from "./numeric-slots.ts";
 
 function slot(
@@ -217,5 +221,64 @@ describe("numeric slot writes", () => {
     const writes = [write("missing", "alice", 2)];
 
     expect(validateNumericSlotWrites([], writes)).toEqual(writes);
+  });
+});
+
+describe("slot type acceptance", () => {
+  it("accepts matching concrete slot types", () => {
+    expect(acceptsSlotType("number", "number")).toBe(true);
+    expect(acceptsSlotType("string", "string")).toBe(true);
+  });
+
+  it("rejects different concrete slot types", () => {
+    expect(acceptsSlotType("number", "string")).toBe(false);
+    expect(acceptsSlotType("string", "number")).toBe(false);
+  });
+
+  it("accepts either concrete type for a mixed expected type", () => {
+    expect(acceptsSlotType("number|string", "number")).toBe(true);
+    expect(acceptsSlotType("number|string", "string")).toBe(true);
+  });
+});
+
+describe("validateSlotTypes", () => {
+  const numeric: Slot = {
+    id: "numeric",
+    trackId: null,
+    type: "number",
+    initializations: [],
+  };
+  const text: Slot = {
+    id: "text",
+    trackId: null,
+    type: "string",
+    initializations: [],
+  };
+
+  function bindings(
+    entries: readonly { slotId: string; type: SlotTypeBinding["type"] }[],
+  ): readonly SlotTypeBinding[] {
+    return entries;
+  }
+
+  it("accepts a mixed input binding to either concrete slot type", () => {
+    expect(
+      validateSlotTypes(
+        [numeric, text],
+        bindings([
+          { slotId: "numeric", type: "number|string" },
+          { slotId: "text", type: "number|string" },
+        ]),
+      ),
+    ).toEqual([]);
+  });
+
+  it("retains concrete number and string restrictions", () => {
+    const mismatched = bindings([
+      { slotId: "numeric", type: "string" },
+      { slotId: "text", type: "number" },
+    ]);
+
+    expect(validateSlotTypes([numeric, text], mismatched)).toEqual(mismatched);
   });
 });

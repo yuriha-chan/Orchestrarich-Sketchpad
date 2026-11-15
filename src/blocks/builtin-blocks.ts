@@ -16,6 +16,7 @@ import wait from "./wait";
 import rectangle from "./rectangle";
 import addition from "./addition";
 import calculate from "./calculate";
+import format from "./format";
 
 export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
   packBlockDefinition(dialogue),
@@ -26,6 +27,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
   packBlockDefinition(rectangle),
   packBlockDefinition(addition),
   packBlockDefinition(calculate),
+  packBlockDefinition(format),
 ];
 
 export function blockDefinition(kind: string): BlockDefinition {

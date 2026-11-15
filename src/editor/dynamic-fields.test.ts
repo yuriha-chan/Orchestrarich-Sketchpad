@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   deriveSlotProperties,
@@ -10,7 +10,9 @@ import {
   type NumberPanelField,
   type OutputPanelField,
   type PanelField,
+  type ValuePanelField,
 } from "../blocks/block-definition";
+import { valueInput } from "../blocks/block-inputs";
 import { BLOCK_DEFINITIONS, blockDefinition } from "../blocks/builtin-blocks";
 import type { Slot } from "../core/slots/numeric-slots";
 import { slotReads, slotWrites } from "./execution";
@@ -97,11 +99,57 @@ const dynamicTargetDefinition: BlockDefinition<DynamicData> = {
   slotProperties: deriveSlotProperties(dynamicTargetSpec.fields),
 };
 
+interface MixedValueData {
+  value: number | string;
+}
+
+function mixedValueField(): ValuePanelField<MixedValueData> {
+  return {
+    kind: "value",
+    section: "input",
+    key: "value",
+    label: "Value",
+    slot: true,
+    value: (data) => data.value,
+    commit: (data, value) => ({ ...data, value }),
+  };
+}
+
+function mixedDefinition(kind: string): BlockDefinition<MixedValueData> {
+  const spec = {
+    kind,
+    label: "Mixed Value",
+    color: "#0f172a",
+    icon: "Calculator",
+    fields: [mixedValueField()],
+    createData: (): MixedValueData => ({ value: "" }),
+    convertFrom: (): MixedValueData => ({ value: "" }),
+    createExecution: () => {
+      throw new Error("mixed value execution is not used in this test");
+    },
+  } satisfies BlockDefinitionSpec<MixedValueData>;
+  return {
+    ...spec,
+    slotProperties: deriveSlotProperties(spec.fields),
+  };
+}
+
+const mixedSourceDefinition = mixedDefinition("mixed-value-source");
+const mixedTargetDefinition = mixedDefinition("mixed-value-target");
+const mixedValueDefinition = mixedDefinition("mixed-value");
+
+const mixedDefinitions = [
+  mixedSourceDefinition,
+  mixedTargetDefinition,
+  mixedValueDefinition,
+] as unknown as BlockDefinition[];
+
 beforeAll(() => {
   const registry = BLOCK_DEFINITIONS as BlockDefinition[];
   registry.push(
     dynamicDefinition as unknown as BlockDefinition,
     dynamicTargetDefinition as unknown as BlockDefinition,
+    ...mixedDefinitions,
   );
 });
 
@@ -110,6 +158,7 @@ afterAll(() => {
   for (const definition of [
     dynamicDefinition,
     dynamicTargetDefinition,
+    ...mixedDefinitions,
   ] as unknown as BlockDefinition[]) {
     const index = registry.indexOf(definition);
     if (index >= 0) {
@@ -156,8 +205,11 @@ function dynamicPlacement(
   };
 }
 
-function addSlot(trackId: string | null): string {
-  useExperimentStore.getState().addSlot(trackId);
+function addSlot(
+  trackId: string | null,
+  type: "number" | "string" = "number",
+): string {
+  useExperimentStore.getState().addSlot(trackId, type);
   const slots = useExperimentStore.getState().slots;
   return slots[slots.length - 1].id;
 }
@@ -185,6 +237,45 @@ function blockById(id: string): Placement<DynamicData> | undefined {
     .getState()
     .blocks.find((candidate) => candidate.id === id);
   return block as Placement<DynamicData> | undefined;
+}
+
+function createMixed(
+  kind: string = "mixed-value",
+  trackId: string = DEFAULT_TRACKS[0].id,
+  start = 0,
+): string {
+  useExperimentStore
+    .getState()
+    .create(trackId, kind, toInteger(start), toInteger(1));
+  const blocks = useExperimentStore.getState().blocks;
+  return blocks[blocks.length - 1].id;
+}
+
+function mixedById(id: string): Placement<MixedValueData> | undefined {
+  const block = useExperimentStore
+    .getState()
+    .blocks.find((candidate) => candidate.id === id);
+  return block as Placement<MixedValueData> | undefined;
+}
+
+function mixedPlacement(
+  value: number | string,
+  slotId?: string,
+): Placement<MixedValueData> {
+  return {
+    id: "mixed",
+    trackId: DEFAULT_TRACKS[0].id,
+    start: toInteger(0),
+    length: toInteger(1),
+    cooperativeSkip: false,
+    kind: "mixed-value",
+    data: { value },
+    ...(slotId === undefined ? {} : { slotBindings: { value: slotId } }),
+  };
+}
+
+function mixedInput() {
+  return valueInput(mixedValueField());
 }
 
 describe("per-instance definition fields", () => {
@@ -408,5 +499,124 @@ describe("per-instance execution slot extraction", () => {
     expect(slotReads([reduced])).toEqual([
       { slotId: "x-slot", trackId: DEFAULT_TRACKS[0].id, time: 0 },
     ]);
+  });
+});
+
+describe("mixed value input fields", () => {
+  it("derives mixed input acceptance for value fields", () => {
+    expect(deriveSlotProperties([mixedValueField()])).toEqual([
+      {
+        key: "value",
+        label: "Value",
+        direction: "input",
+        type: "number|string",
+      },
+    ]);
+  });
+
+  it("binds a mixed input to a local numeric slot", () => {
+    const id = createMixed();
+    const numeric = addSlot(DEFAULT_TRACKS[0].id, "number");
+
+    useExperimentStore.getState().setSlotBinding(id, "value", numeric);
+
+    expect(mixedById(id)?.slotBindings).toEqual({ value: numeric });
+  });
+
+  it("binds a mixed input to a local string slot", () => {
+    const id = createMixed();
+    const text = addSlot(DEFAULT_TRACKS[0].id, "string");
+
+    useExperimentStore.getState().setSlotBinding(id, "value", text);
+
+    expect(mixedById(id)?.slotBindings).toEqual({ value: text });
+  });
+
+  it("binds a mixed input to shared numeric and string slots", () => {
+    const id = createMixed();
+    const sharedNumber = addSlot(null, "number");
+    const sharedText = addSlot(null, "string");
+    const store = useExperimentStore.getState();
+
+    store.setSlotBinding(id, "value", sharedNumber);
+    expect(mixedById(id)?.slotBindings).toEqual({ value: sharedNumber });
+
+    store.setSlotBinding(id, "value", sharedText);
+    expect(mixedById(id)?.slotBindings).toEqual({ value: sharedText });
+  });
+
+  it("rejects foreign-track and missing slots for a mixed input", () => {
+    const id = createMixed();
+    const local = addSlot(DEFAULT_TRACKS[0].id, "number");
+    const foreign = addSlot(DEFAULT_TRACKS[1].id, "string");
+    const store = useExperimentStore.getState();
+
+    store.setSlotBinding(id, "value", local);
+    store.setSlotBinding(id, "value", foreign);
+    expect(mixedById(id)?.slotBindings).toEqual({ value: local });
+
+    store.setSlotBinding(id, "value", "slot-missing");
+    expect(mixedById(id)?.slotBindings).toEqual({ value: local });
+  });
+
+  it("retains concrete numeric input restrictions", () => {
+    const id = createDynamic();
+    const text = addSlot(null, "string");
+    const numeric = addSlot(null, "number");
+    const store = useExperimentStore.getState();
+
+    store.setSlotBinding(id, "x", text);
+    expect(blockById(id)?.slotBindings).toBeUndefined();
+
+    store.setSlotBinding(id, "x", numeric);
+    expect(blockById(id)?.slotBindings).toEqual({ x: numeric });
+  });
+
+  it("retains a numeric binding through conversion to a mixed input", () => {
+    const id = createMixed("mixed-value-source");
+    const numeric = addSlot(null, "number");
+    const store = useExperimentStore.getState();
+
+    store.setSlotBinding(id, "value", numeric);
+    store.setBlockKind(id, "mixed-value-target");
+
+    expect(blockById(id)?.kind).toBe("mixed-value-target");
+    expect(mixedById(id)?.slotBindings).toEqual({ value: numeric });
+  });
+
+  it("retains a string binding through conversion to a mixed input", () => {
+    const id = createMixed("mixed-value-source");
+    const text = addSlot(null, "string");
+    const store = useExperimentStore.getState();
+
+    store.setSlotBinding(id, "value", text);
+    store.setBlockKind(id, "mixed-value-target");
+
+    expect(mixedById(id)?.slotBindings).toEqual({ value: text });
+  });
+});
+
+describe("valueInput resolution", () => {
+  it("resolves numeric, fake-numeric and empty literals without reading a slot", () => {
+    const input = mixedInput();
+    const readSlot = vi.fn(() => 99);
+
+    expect(input.resolve(mixedPlacement(123), readSlot)).toBe(123);
+    expect(input.resolve(mixedPlacement("123"), readSlot)).toBe("123");
+    expect(input.resolve(mixedPlacement(""), readSlot)).toBe("");
+    expect(readSlot).not.toHaveBeenCalled();
+  });
+
+  it("resolves numeric and string slot values unchanged", () => {
+    const input = mixedInput();
+    const readSlot = vi.fn((slotId: string) =>
+      slotId === "numeric" ? 7 : "slot text",
+    );
+
+    expect(input.resolve(mixedPlacement("", "numeric"), readSlot)).toBe(7);
+    expect(input.resolve(mixedPlacement("", "text"), readSlot)).toBe(
+      "slot text",
+    );
+    expect(readSlot.mock.calls).toEqual([["numeric"], ["text"]]);
   });
 });

@@ -1,10 +1,76 @@
 import { describe, expect, it } from "vitest";
 
 import type { Slot } from "../core/slots/numeric-slots";
+import type {
+  BlockDefinition,
+  OutputPanelField,
+  ValuePanelField,
+} from "../blocks/block-definition";
+import { BLOCK_DEFINITIONS } from "../blocks/builtin-blocks";
 import { toInteger, type Placement, type Track } from "./model";
 import { outputWires, slotWires, type SlotWireLayout } from "./slot-wires";
 import { buildTimelineLayout } from "./timeline-layout";
 import { timelineRows } from "./timeline-rows";
+
+interface FreshTextData {
+  text: string;
+}
+
+const freshTextOutput: OutputPanelField<FreshTextData> = {
+  kind: "output",
+  section: "output",
+  key: "out",
+  label: "Output",
+  type: "string",
+};
+
+function freshTextDefinition(): BlockDefinition<FreshTextData> {
+  return {
+    kind: "fresh-text",
+    label: "Fresh Text",
+    color: "#123456",
+    icon: "MessageSquare",
+    slotProperties: [],
+    fields: [freshTextOutput],
+    createData: () => ({ text: "" }),
+    convertFrom: () => ({ text: "" }),
+    createExecution: () => {
+      throw new Error("unused");
+    },
+  };
+}
+
+interface MixedValueData {
+  value: number | string;
+}
+
+function mixedValueField(): ValuePanelField<MixedValueData> {
+  return {
+    kind: "value",
+    section: "input",
+    key: "value",
+    label: "Value",
+    slot: true,
+    value: (data) => data.value,
+    commit: (data, value) => ({ ...data, value }),
+  };
+}
+
+function mixedValueDefinition(): BlockDefinition<MixedValueData> {
+  return {
+    kind: "mixed-value-wire",
+    label: "Mixed Value",
+    color: "#0f172a",
+    icon: "Calculator",
+    slotProperties: [],
+    fields: [mixedValueField()],
+    createData: () => ({ value: "" }),
+    convertFrom: () => ({ value: "" }),
+    createExecution: () => {
+      throw new Error("unused");
+    },
+  };
+}
 
 const tracks: readonly Track[] = [
   { id: "first", label: "First", color: "#2563eb" },
@@ -211,6 +277,58 @@ describe("slotWires", () => {
     ]);
   });
 
+  it("uses the source numeric slot type for a mixed value input wire", () => {
+    const definition = mixedValueDefinition();
+    const registry = BLOCK_DEFINITIONS as unknown as BlockDefinition<MixedValueData>[];
+    registry.push(definition);
+    try {
+      const mixed = block("mixed-value-wire", {
+        id: "mixed",
+        trackId: "first",
+        start: 0,
+        slotBindings: { value: "first-slot" },
+      });
+
+      expect(slotWires(rows, [mixed], layout)).toEqual([
+        {
+          key: "mixed:value",
+          x: 75,
+          blockBottomY: 38,
+          slotY: 60,
+          type: "number",
+        },
+      ]);
+    } finally {
+      registry.splice(registry.indexOf(definition), 1);
+    }
+  });
+
+  it("uses the source string slot type for a mixed value input wire", () => {
+    const definition = mixedValueDefinition();
+    const registry = BLOCK_DEFINITIONS as unknown as BlockDefinition<MixedValueData>[];
+    registry.push(definition);
+    try {
+      const mixed = block("mixed-value-wire", {
+        id: "mixed",
+        trackId: "first",
+        start: 0,
+        slotBindings: { value: "text-slot" },
+      });
+
+      expect(slotWires(rows, [mixed], layout)).toEqual([
+        {
+          key: "mixed:value",
+          x: 75,
+          blockBottomY: 38,
+          slotY: 180,
+          type: "string",
+        },
+      ]);
+    } finally {
+      registry.splice(registry.indexOf(definition), 1);
+    }
+  });
+
   it("spreads only input properties into lanes for a block with an output", () => {
     const block = addition({
       id: "sum",
@@ -336,5 +454,33 @@ describe("outputWires", () => {
     });
 
     expect(outputWires(rows, [block], layout)).toEqual([]);
+  });
+
+  it("marks a wire from a string output with its declared type", () => {
+    const definition = freshTextDefinition();
+    const registry = BLOCK_DEFINITIONS as unknown as BlockDefinition<FreshTextData>[];
+    registry.push(definition);
+    try {
+      const textBlock = block("fresh-text", {
+        id: "caption",
+        trackId: "first",
+        start: 0,
+        length: 1,
+        slotBindings: { out: "text-slot" },
+      });
+
+      expect(outputWires(rows, [textBlock], layout)).toEqual([
+        {
+          key: "caption:out",
+          blockRightX: 120,
+          blockCenterY: 24,
+          gapX: 140,
+          slotY: 180,
+          type: "string",
+        },
+      ]);
+    } finally {
+      registry.splice(registry.indexOf(definition), 1);
+    }
   });
 });

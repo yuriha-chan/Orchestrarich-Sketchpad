@@ -1,6 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AudioLines, Clock, Variable } from "lucide-react";
-import type { Slot, SlotType } from "../core/slots/numeric-slots";
+import {
+  acceptsSlotType,
+  type Slot,
+  type SlotType,
+  type SlotValueType,
+} from "../core/slots/numeric-slots";
 import type {
   DurationPanelField,
   EntryContext,
@@ -258,7 +263,7 @@ interface SlotChoice {
 
 function useSlotSource(
   trackId: string,
-  type: SlotType,
+  type: SlotValueType,
   boundSlotId: string | undefined,
 ) {
   const slots = useExperimentStore((state) => state.slots);
@@ -288,7 +293,7 @@ function SlotSourcePicker({
   onSelect,
 }: {
   label: string;
-  type: SlotType;
+  type: SlotValueType;
   boundSlotId: string | undefined;
   local: readonly SlotChoice[];
   shared: readonly SlotChoice[];
@@ -363,7 +368,7 @@ function SlotSourcePicker({
   return (
     <span
       ref={rootRef}
-      className={`slot-source is-${type}`}
+      className={`slot-source is-${type === "number|string" ? "value" : type}`}
       onKeyDown={(event) => {
         if (event.key === "Escape" && open) {
           event.stopPropagation();
@@ -415,7 +420,11 @@ function SlotSourcePicker({
           className={optionClass(!bound)}
           onClick={() => choose(null)}
         >
-          {type === "string" ? "Text" : "Number"}
+          {type === "number|string"
+            ? "Literal"
+            : type === "string"
+              ? "Text"
+              : "Number"}
         </button>
         {local.length > 0 ? (
           <div
@@ -651,6 +660,104 @@ export function StringPropertyField({
   );
 }
 
+export function ValuePropertyField({
+  placementId,
+  field,
+  label,
+  value,
+  valueKey,
+  boundSlotId,
+  trackId,
+  editable,
+  ariaLabel,
+  onCommit,
+}: {
+  placementId: string;
+  field: string;
+  label: string;
+  value: number | string;
+  valueKey: string;
+  boundSlotId: string | undefined;
+  trackId: string;
+  editable: boolean;
+  ariaLabel: string;
+  onCommit: (value: number | string) => void;
+}) {
+  const source = useSlotSource(trackId, "number|string", boundSlotId);
+  const boundName =
+    source.selected?.name ??
+    (boundSlotId === undefined ? undefined : `${boundSlotId} (unavailable)`);
+  const bound = boundSlotId !== undefined;
+  const [draft, setDraft] = useState(String(value));
+
+  useLayoutEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+
+  const commitText = () => {
+    onCommit(draft);
+    setDraft(String(value));
+  };
+
+  return (
+    <div
+      className="inspector-field slot-value-field is-value"
+      role="group"
+      aria-label={ariaLabel}
+    >
+      <div className="slot-value-header">
+        <span className="typed-badge is-value">Number | String</span>
+        <span className="slot-value-label">{label}</span>
+      </div>
+      <div className="slot-value-row">
+        {bound ? (
+          <span className="slot-value-name">{boundName}</span>
+        ) : typeof value === "number" ? (
+          <PropertyNumber
+            key={`property-${field}-${placementId}-${valueKey}`}
+            value={roundTo(value, 3)}
+            min={-Number.MAX_SAFE_INTEGER}
+            max={Number.MAX_SAFE_INTEGER}
+            step={1}
+            ariaLabel={ariaLabel}
+            disabled={!editable}
+            onCommit={onCommit}
+          />
+        ) : (
+          <input
+            id={`property-${placementId}-${field}-value`}
+            key={`property-${field}-${placementId}-${valueKey}`}
+            type="text"
+            className="inspector-number"
+            aria-label={ariaLabel}
+            value={draft}
+            disabled={!editable}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commitText}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.currentTarget.blur();
+              }
+            }}
+          />
+        )}
+        <SlotSourcePicker
+            label={ariaLabel}
+            type="number|string"
+            boundSlotId={boundSlotId}
+            local={source.local}
+            shared={source.shared}
+            missingBound={source.missingBound}
+            editable={editable}
+            onSelect={(slotId) =>
+              source.setSlotBinding(placementId, field, slotId)
+            }
+        />
+      </div>
+    </div>
+  );
+}
+
 export function TextField({
   placementId,
   field,
@@ -711,6 +818,7 @@ export function OutputSlotField({
   placementId,
   field,
   label,
+  type = "number",
   trackId,
   boundSlotId,
   editable,
@@ -718,6 +826,7 @@ export function OutputSlotField({
   placementId: string;
   field: string;
   label: string;
+  type?: SlotType;
   trackId: string;
   boundSlotId: string | undefined;
   editable: boolean;
@@ -725,7 +834,7 @@ export function OutputSlotField({
   const slots = useExperimentStore((state) => state.slots);
   const tracks = useExperimentStore((state) => state.tracks);
   const setSlotBinding = useExperimentStore((state) => state.setSlotBinding);
-  const { local, shared } = slotChoices(slots, tracks, trackId, "number");
+  const { local, shared } = slotChoices(slots, tracks, trackId, type);
   const missingBound =
     boundSlotId !== undefined &&
     ![...local, ...shared].some(({ slot }) => slot.id === boundSlotId);
@@ -775,7 +884,7 @@ export function slotChoices(
   slots: readonly Slot[],
   tracks: readonly Track[],
   trackId: string,
-  type: SlotType,
+  type: SlotValueType,
 ): {
   local: { slot: Slot; name: string }[];
   shared: { slot: Slot; name: string }[];
@@ -784,7 +893,7 @@ export function slotChoices(
     .map((slot, index) => ({ slot, name: slotDisplayName(slot, index, tracks) }))
     .filter(
       ({ slot }) =>
-        slot.type === type &&
+        acceptsSlotType(type, slot.type) &&
         (slot.trackId === null || slot.trackId === trackId),
     );
   return {

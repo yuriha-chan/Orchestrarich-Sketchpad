@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BLOCK_DEFINITIONS, blockDefinition } from "../blocks/builtin-blocks";
 import {
   deriveSlotProperties,
+  effectiveSlotProperties,
   panelSections,
   packBlockDefinition,
   type BlockDefinition,
@@ -12,7 +13,7 @@ import {
   type NumberPanelField,
   type OutputPanelField,
 } from "../blocks/block-definition";
-import { numberInput, numberOutput } from "../blocks/block-inputs";
+import { numberInput, numberOutput, stringOutput } from "../blocks/block-inputs";
 import { durationField } from "../blocks/duration-data";
 import { toInteger, type Placement } from "./model";
 import { ExecutionInstance } from "../core/blocks/runtime.ts";
@@ -59,7 +60,25 @@ describe("block registry", () => {
       "rectangle",
       "addition",
       "calculate",
+      "format",
     ]);
+  });
+
+  it("exposes the format block as a text-driven string producer", () => {
+    const formatDefinition = blockDefinition("format");
+    const data = formatDefinition.createData(1);
+
+    expect(formatDefinition.validate?.(data) ?? null).toBeNull();
+    const text = formatDefinition.fields.find(
+      (field) => field.kind === "text",
+    );
+    expect(text).toMatchObject({ label: "Format" });
+    expect(formatDefinition.slotProperties).toHaveLength(1);
+    expect(formatDefinition.slotProperties[0]).toMatchObject({
+      key: "@out",
+      direction: "output",
+      type: "string",
+    });
   });
 
   it("resolves every builtin and choice icon name through the editor adapter", () => {
@@ -129,6 +148,10 @@ describe("block data conversion", () => {
       color: DEFAULT_RECT_COLOR,
     });
     expect(addition.createData(2)).toEqual({ inputA: 0, inputB: 0 });
+    expect(blockDefinition("format").createData(2)).toEqual({
+      format: "",
+      arguments: {},
+    });
   });
 
   it("carries duration from blocks that define it", () => {
@@ -558,6 +581,69 @@ describe("block input declarations", () => {
       { key: "left", label: "Left", direction: "input", type: "number" },
       { key: "right", label: "Right", direction: "input", type: "number" },
       { key: "total", label: "Total", direction: "output", type: "number" },
+    ]);
+  });
+});
+
+const staticTextOutput: OutputPanelField<FreshInputData> = {
+  kind: "output",
+  section: "output",
+  key: "text",
+  label: "Text",
+  type: "string",
+};
+
+const dynamicTextOutput: OutputPanelField<FreshInputData> = {
+  kind: "output",
+  section: "output",
+  key: "detail",
+  label: "Detail",
+  type: "string",
+};
+
+describe("string output declarations", () => {
+  it("declares and emits string values including empty text", () => {
+    const output = stringOutput<FreshInputData>({
+      kind: "output",
+      section: "output",
+      key: "caption",
+      label: "Caption",
+    });
+
+    expect(output.type).toBe("string");
+    expect(output.emit("Hello world")).toEqual({ caption: "Hello world" });
+    expect(output.emit("")).toEqual({ caption: "" });
+  });
+
+  it("derives a string output type from the declared type", () => {
+    expect(deriveSlotProperties([staticTextOutput])).toEqual([
+      { key: "text", label: "Text", direction: "output", type: "string" },
+    ]);
+  });
+
+  it("derives the same output type for static and effective properties", () => {
+    const packed = packBlockDefinition<FreshInputData>({
+      kind: "fresh-text",
+      label: "Fresh Text",
+      color: "#123456",
+      icon: "MessageSquare",
+      fields: [staticTextOutput],
+      dynamicFields: () => [dynamicTextOutput],
+      createData: () => ({ firstAmount: 0, secondAmount: 0 }),
+      convertFrom: () => ({ firstAmount: 0, secondAmount: 0 }),
+      createExecution: () => {
+        throw new Error("unused");
+      },
+    });
+
+    expect(packed.slotProperties).toEqual([
+      { key: "text", label: "Text", direction: "output", type: "string" },
+    ]);
+    expect(
+      effectiveSlotProperties(packed, { firstAmount: 0, secondAmount: 0 }),
+    ).toEqual([
+      { key: "text", label: "Text", direction: "output", type: "string" },
+      { key: "detail", label: "Detail", direction: "output", type: "string" },
     ]);
   });
 });

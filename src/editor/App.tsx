@@ -86,6 +86,7 @@ import {
   type TimelineRow,
 } from "./timeline-rows";
 import {
+  acceptsSlotType,
   initializationPathKey,
   validateNumericSlotReads,
   validateNumericSlotWrites,
@@ -1700,8 +1701,8 @@ function SlotParameterPopup({
 
   const definition = blockDefinition(block.kind);
   const slotProperties = effectiveSlotProperties(definition, block.data);
-  const properties = slotProperties.filter(
-    (property) => property.type === slotType,
+  const properties = slotProperties.filter((property) =>
+    acceptsSlotType(property.type, slotType),
   );
   const sameTrack = slotTrackId === null || slotTrackId === block.trackId;
 
@@ -1747,9 +1748,11 @@ function SlotParameterPopup({
                 <span className="parameter-popup-key">{label}</span>
                 <span className="parameter-popup-source">
                   {bound === undefined
-                    ? type === "string"
-                      ? "String"
-                      : "Number"
+                    ? type === "number|string"
+                      ? "Number | String"
+                      : type === "string"
+                        ? "String"
+                        : "Number"
                     : (slotNames.get(bound) ?? bound)}
                 </span>
               </div>

@@ -17,6 +17,7 @@ import {
   SlotPropertyField,
   StringPropertyField,
   TextField,
+  ValuePropertyField,
 } from "./panel-widgets";
 
 export interface BlockPanelProps {
@@ -159,6 +160,23 @@ function FieldView({
         </div>
       );
     }
+    case "value":
+      return (
+        <ValuePropertyField
+          placementId={block.id}
+          field={field.key}
+          label={field.label}
+          value={field.value(block.data)}
+          valueKey={String(field.value(block.data))}
+          boundSlotId={block.slotBindings?.[field.key]}
+          trackId={block.trackId}
+          editable={editable}
+          ariaLabel={field.label}
+          onCommit={(value) =>
+            update((data) => field.commit(data, value))
+          }
+        />
+      );
     case "text":
       return (
         <TextField
@@ -234,6 +252,7 @@ function FieldView({
           placementId={block.id}
           field={field.key}
           label={field.label}
+          type={field.type}
           trackId={block.trackId}
           boundSlotId={block.slotBindings?.[field.key]}
           editable={editable}

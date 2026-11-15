@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { IconName } from "./icon";
 import type { LoopRegion, SlotProperty } from "../core/blocks/contracts.ts";
+import type { SlotType } from "../core/slots/numeric-slots.ts";
 import type { DurationUnit } from "../core/blocks/duration.ts";
 import type { Vec3 } from "../core/blocks/geometry.ts";
 import type { Integer, Placement } from "../core/blocks/placement.ts";
@@ -44,6 +45,14 @@ export interface StringPanelField<T> extends PanelFieldBase {
   readonly slot?: boolean;
   readonly value: (data: T) => string;
   readonly commit: (data: T, value: string) => T;
+}
+
+export interface ValuePanelField<T> extends PanelFieldBase {
+  readonly kind: "value";
+  readonly section: "input";
+  readonly slot: true;
+  readonly value: (data: T) => number | string;
+  readonly commit: (data: T, value: number | string) => T;
 }
 
 export interface TextPanelField<T> extends PanelFieldBase {
@@ -106,6 +115,7 @@ export interface ChoicePanelField<T> extends PanelFieldBase {
 export interface OutputPanelField<T> extends PanelFieldBase {
   readonly kind: "output";
   readonly section: "output";
+  readonly type?: SlotType;
 }
 
 export interface NotePanelField<T> extends PanelFieldBase {
@@ -123,6 +133,7 @@ export interface CustomPanelField<T> extends PanelFieldBase {
 export type PanelField<T> =
   | NumberPanelField<T>
   | StringPanelField<T>
+  | ValuePanelField<T>
   | TextPanelField<T>
   | ColorPanelField<T>
   | DurationPanelField<T>
@@ -205,7 +216,7 @@ export function deriveSlotProperties<T>(
         key: field.key,
         label: field.label,
         direction: "output",
-        type: "number",
+        type: field.type ?? "number",
       });
     } else if (field.kind === "number" && field.section === "input" && field.slot) {
       properties.push({
@@ -220,6 +231,13 @@ export function deriveSlotProperties<T>(
         label: field.label,
         direction: "input",
         type: "string",
+      });
+    } else if (field.kind === "value" && field.section === "input" && field.slot) {
+      properties.push({
+        key: field.key,
+        label: field.label,
+        direction: "input",
+        type: "number|string",
       });
     }
   }

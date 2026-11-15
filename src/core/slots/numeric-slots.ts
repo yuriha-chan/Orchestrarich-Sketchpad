@@ -1,5 +1,14 @@
 export type SlotType = "number" | "string";
 
+export type SlotValueType = SlotType | "number|string";
+
+export function acceptsSlotType(
+  expected: SlotValueType,
+  actual: SlotType,
+): boolean {
+  return expected === "number|string" || expected === actual;
+}
+
 export interface NumericSlotInitialization {
   readonly boundary: number;
   readonly path: readonly string[];
@@ -50,7 +59,7 @@ export interface NumericSlotWrite {
 
 export interface SlotTypeBinding {
   readonly slotId: string;
-  readonly type: SlotType;
+  readonly type: SlotValueType;
 }
 
 export function validateSlotTypes(
@@ -60,7 +69,7 @@ export function validateSlotTypes(
   const slotsById = new Map(slots.map((slot) => [slot.id, slot]));
   return bindings.filter((binding) => {
     const slot = slotsById.get(binding.slotId);
-    return slot !== undefined && slot.type !== binding.type;
+    return slot !== undefined && !acceptsSlotType(binding.type, slot.type);
   });
 }
 

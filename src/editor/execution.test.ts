@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TimelineSnapshot } from "../core/execution/timeline-runner.ts";
 import type { NumericSlot, Slot, StringSlot } from "../core/slots/numeric-slots.ts";
 import type { LoopNode } from "./loops";
-import { TimelineSession, SKIP_FADE_MS, slotReads, toTimelineDefinition, type ExecutionInstance } from "./execution";
+import { TimelineSession, SKIP_FADE_MS, slotReads, toTimelineDefinition } from "./execution";
 import { compilePlacement, definitionBlocks, isMultiPhase, phaseOffsets, type ExecutionDefinition } from "./execution-definition";
 import type {
   DurationUnit,
@@ -13,10 +13,14 @@ import type {
 } from "./model";
 import { DEFAULT_TRACKS, toInteger } from "./model";
 import { createStageStore } from "./stage-state";
-import { blockDefinition } from "../blocks/builtin-blocks";
+import { BLOCK_DEFINITIONS, blockDefinition } from "../blocks/builtin-blocks";
+import type {
+  BlockDefinition,
+  ValuePanelField,
+} from "../blocks/block-definition";
 import { packBlockDefinition } from "../blocks/block-definition";
-import { numberInput } from "../blocks/block-inputs";
-import { MediaExecution, TimedExecution } from "../core/blocks/runtime.ts";
+import { numberInput, stringOutput, valueInput } from "../blocks/block-inputs";
+import { ExecutionInstance, MediaExecution, TimedExecution } from "../core/blocks/runtime.ts";
 import type {
   StageAnimationCard,
   StageDialogueCard,
@@ -182,6 +186,84 @@ function stringSlot(
   return { id, trackId, type: "string", initializations };
 }
 
+interface MixedValueData {
+  value: number | string;
+}
+
+function mixedValueField(): ValuePanelField<MixedValueData> {
+  return {
+    kind: "value",
+    section: "input",
+    key: "value",
+    label: "Value",
+    slot: true,
+    value: (data) => data.value,
+    commit: (data, value) => ({ ...data, value }),
+  };
+}
+
+function registerMixedValueDefinition(
+  onValue: (value: number | string) => void,
+): () => void {
+  const input = valueInput(mixedValueField());
+  const definition = packBlockDefinition<MixedValueData>({
+    kind: "mixed-value",
+    label: "Mixed Value",
+    color: "#0f172a",
+    icon: "Calculator",
+    fields: [input],
+    createData: () => ({ value: "" }),
+    convertFrom: () => ({ value: "" }),
+    createExecution: (context, block) =>
+      new (class extends ExecutionInstance {
+        startPhase() {
+          onValue(input.resolve(block, context.readSlot));
+          return { execution: Promise.resolve() };
+        }
+        terminatePhase() {}
+        terminate() {}
+      })(block),
+  });
+  const registry = BLOCK_DEFINITIONS as unknown as BlockDefinition[];
+  registry.push(definition as unknown as BlockDefinition);
+  return () => {
+    const index = registry.indexOf(definition as unknown as BlockDefinition);
+    if (index >= 0) {
+      registry.splice(index, 1);
+    }
+  };
+}
+
+interface FreshTextData {
+  text: string;
+}
+
+function freshTextDefinition() {
+  const output = stringOutput<FreshTextData>({
+    kind: "output",
+    section: "output",
+    key: "out",
+    label: "Text",
+  });
+  return packBlockDefinition<FreshTextData>({
+    kind: "fresh-text",
+    label: "Fresh Text",
+    color: "#123456",
+    icon: "MessageSquare",
+    fields: [output],
+    createData: () => ({ text: "" }),
+    convertFrom: () => ({ text: "" }),
+    createExecution: (_context, block) =>
+      new (class extends ExecutionInstance {
+        startPhase() {
+          return { execution: Promise.resolve(output.emit(block.data.text)) };
+        }
+        terminatePhase() {}
+        terminate() {}
+      })(block),
+  });
+}
+
 interface Deferred {
   readonly promise: Promise<void>;
   resolve: () => void;
@@ -283,6 +365,19 @@ function stagePrimitive(
     throw new Error(`No stage primitive "${instanceId}"`);
   }
   return item;
+}
+
+function dialogueText(
+  run: ReturnType<typeof setup>,
+  placementId: string,
+): string {
+  const instance = run.startedInstances.find(
+    (started) => started.placement.id === placementId,
+  );
+  if (instance === undefined) {
+    throw new Error(`No started instance "${placementId}"`);
+  }
+  return (stagePrimitive(run, instance.id) as StageDialogueCard).text;
 }
 
 function rectangleItem(run: ReturnType<typeof setup>, placementId: string) {
@@ -2743,6 +2838,139 @@ describe("addition blocks", () => {
   });
 });
 
+describe("string output blocks", () => {
+  let definition: BlockDefinition;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    definition = freshTextDefinition();
+    (BLOCK_DEFINITIONS as BlockDefinition[]).push(definition);
+  });
+
+  afterEach(() => {
+    const registry = BLOCK_DEFINITIONS as BlockDefinition[];
+    registry.splice(registry.indexOf(definition), 1);
+    vi.useRealTimers();
+  });
+
+  it("assigns a produced string at the producer end and exposes it to a following reader", async () => {
+    const run = setup(
+      [
+        placement({
+          id: "producer",
+          kind: "fresh-text",
+          start: 0,
+          length: 3,
+          data: { text: "produced text" },
+          slotBindings: { out: "message" },
+        }),
+        placement({
+          id: "gate",
+          trackId: DEFAULT_TRACKS[1].id,
+          kind: "wait",
+          start: 0,
+          length: 1,
+          duration: 1,
+        }),
+        placement({
+          id: "inside",
+          trackId: DEFAULT_TRACKS[1].id,
+          kind: "dialogue",
+          start: 1,
+          length: 1,
+          data: { message: "literal" },
+          slotBindings: { message: "message" },
+        }),
+        placement({
+          id: "after",
+          trackId: DEFAULT_TRACKS[1].id,
+          kind: "dialogue",
+          start: 3,
+          length: 1,
+          data: { message: "literal" },
+          slotBindings: { message: "message" },
+        }),
+      ],
+      120,
+      createStageStore(),
+      [
+        stringSlot("message", null, [
+          { boundary: 0, path: [], value: "initial text" },
+        ]),
+      ],
+    );
+
+    run.session.start();
+
+    expect(run.snapshot()?.time).toBe(0);
+    expect(run.blockState("producer")).toBe("running");
+    expect(run.blockState("inside")).toBe("pending");
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(run.blockState("producer")).toBe("completed");
+    expect(run.snapshot()?.time).toBe(0);
+    expect(run.blockState("inside")).toBe("pending");
+
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(run.snapshot()?.time).toBe(1);
+    expect(dialogueText(run, "inside")).toBe("initial text");
+
+    run.advanceDialogue("inside");
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(run.snapshot()?.time).toBe(3);
+    expect(dialogueText(run, "after")).toBe("produced text");
+
+    run.advanceDialogue("after");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.snapshot()?.phase).toBe("finished");
+    run.session.dispose();
+  });
+
+  it("rejects a string output bound to a numeric slot", () => {
+    const run = setup(
+      [
+        placement({
+          id: "producer",
+          kind: "fresh-text",
+          data: { text: "produced" },
+          slotBindings: { out: "count" },
+        }),
+      ],
+      120,
+      createStageStore(),
+      [numericSlot("count", null)],
+    );
+
+    expect(() => run.session.start()).toThrow(/Invalid slot bindings/);
+    expect(run.startedInstances).toEqual([]);
+    expect(run.stage.getState().items).toEqual([]);
+  });
+
+  it("rejects a string output bound to another track's local slot", () => {
+    const run = setup(
+      [
+        placement({
+          id: "producer",
+          kind: "fresh-text",
+          data: { text: "produced" },
+          slotBindings: { out: "outside" },
+        }),
+      ],
+      120,
+      createStageStore(),
+      [stringSlot("outside", DEFAULT_TRACKS[1].id)],
+    );
+
+    expect(() => run.session.start()).toThrow();
+    expect(run.startedInstances).toEqual([]);
+    expect(run.stage.getState().items).toEqual([]);
+  });
+});
+
 describe("gap-keyed slot initialization execution", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -2928,5 +3156,126 @@ describe("gap-keyed slot initialization execution", () => {
 
     expect(run.rectangleXs).toEqual([20, 20, 20]);
     expect(run.snapshot()?.phase).toBe("finished");
+  });
+});
+
+describe("mixed value input blocks", () => {
+  it("reads a numeric slot value unchanged", () => {
+    const observed: (number | string)[] = [];
+    const cleanup = registerMixedValueDefinition((value) => observed.push(value));
+    try {
+      const run = setup(
+        [
+          placement({
+            id: "mixed",
+            kind: "mixed-value",
+            data: { value: "" },
+            slotBindings: { value: "number-value" },
+          }),
+        ],
+        120,
+        createStageStore(),
+        [
+          numericSlot("number-value", DEFAULT_TRACKS[0].id, [
+            { boundary: 0, path: [], value: 7 },
+          ]),
+        ],
+      );
+
+      run.session.start();
+
+      expect(observed).toEqual([7]);
+      run.session.dispose();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("reads a string slot value unchanged", () => {
+    const observed: (number | string)[] = [];
+    const cleanup = registerMixedValueDefinition((value) => observed.push(value));
+    try {
+      const run = setup(
+        [
+          placement({
+            id: "mixed",
+            kind: "mixed-value",
+            data: { value: "" },
+            slotBindings: { value: "text-value" },
+          }),
+        ],
+        120,
+        createStageStore(),
+        [
+          stringSlot("text-value", DEFAULT_TRACKS[0].id, [
+            { boundary: 0, path: [], value: "slot text" },
+          ]),
+        ],
+      );
+
+      run.session.start();
+
+      expect(observed).toEqual(["slot text"]);
+      run.session.dispose();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("reads an empty string slot value unchanged", () => {
+    const observed: (number | string)[] = [];
+    const cleanup = registerMixedValueDefinition((value) => observed.push(value));
+    try {
+      const run = setup(
+        [
+          placement({
+            id: "mixed",
+            kind: "mixed-value",
+            data: { value: "literal" },
+            slotBindings: { value: "empty-text" },
+          }),
+        ],
+        120,
+        createStageStore(),
+        [
+          stringSlot("empty-text", DEFAULT_TRACKS[0].id, [
+            { boundary: 0, path: [], value: "" },
+          ]),
+        ],
+      );
+
+      run.session.start();
+
+      expect(observed).toEqual([""]);
+      run.session.dispose();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("still rejects an uninitialized mixed value input slot", () => {
+    const observed: (number | string)[] = [];
+    const cleanup = registerMixedValueDefinition((value) => observed.push(value));
+    try {
+      const run = setup(
+        [
+          placement({
+            id: "mixed",
+            kind: "mixed-value",
+            data: { value: "" },
+            slotBindings: { value: "empty-text" },
+          }),
+        ],
+        120,
+        createStageStore(),
+        [stringSlot("empty-text", DEFAULT_TRACKS[0].id)],
+      );
+
+      expect(() => run.session.start()).toThrow();
+      expect(observed).toEqual([]);
+      expect(run.startedInstances).toEqual([]);
+    } finally {
+      cleanup();
+    }
   });
 });

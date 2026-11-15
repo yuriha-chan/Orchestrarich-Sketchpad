@@ -46,11 +46,11 @@ describe("timelineRows", () => {
 
     expect(timelineRows(tracks, slots)).toEqual([
       { kind: "track", trackId: "dialogue" },
-      { kind: "slot", slotId: "dialogue-a" },
-      { kind: "slot", slotId: "dialogue-b" },
+      { kind: "slot", slotId: "dialogue-a", type: "number" },
+      { kind: "slot", slotId: "dialogue-b", type: "number" },
       { kind: "track", trackId: "camera" },
-      { kind: "slot", slotId: "camera-a" },
-      { kind: "slot", slotId: "camera-b" },
+      { kind: "slot", slotId: "camera-a", type: "number" },
+      { kind: "slot", slotId: "camera-b", type: "number" },
       { kind: "track", trackId: "sound" },
     ]);
   });
@@ -65,12 +65,12 @@ describe("timelineRows", () => {
 
     expect(timelineRows(tracks, slots)).toEqual([
       { kind: "track", trackId: "dialogue" },
-      { kind: "slot", slotId: "dialogue-a" },
+      { kind: "slot", slotId: "dialogue-a", type: "number" },
       { kind: "track", trackId: "camera" },
-      { kind: "slot", slotId: "camera-a" },
+      { kind: "slot", slotId: "camera-a", type: "number" },
       { kind: "track", trackId: "sound" },
-      { kind: "slot", slotId: "shared-a" },
-      { kind: "slot", slotId: "shared-b" },
+      { kind: "slot", slotId: "shared-a", type: "number" },
+      { kind: "slot", slotId: "shared-b", type: "number" },
     ]);
   });
 
@@ -81,17 +81,17 @@ describe("timelineRows", () => {
       { kind: "track", trackId: "dialogue" },
       { kind: "track", trackId: "camera" },
       { kind: "track", trackId: "sound" },
-      { kind: "slot", slotId: "empty" },
+      { kind: "slot", slotId: "empty", type: "number" },
     ]);
   });
 });
 
 const rows: readonly TimelineRow[] = [
   { kind: "track", trackId: "dialogue" },
-  { kind: "slot", slotId: "dialogue-a" },
-  { kind: "slot", slotId: "dialogue-b" },
+  { kind: "slot", slotId: "dialogue-a", type: "number" },
+  { kind: "slot", slotId: "dialogue-b", type: "number" },
   { kind: "track", trackId: "camera" },
-  { kind: "slot", slotId: "camera-a" },
+  { kind: "slot", slotId: "camera-a", type: "number" },
   { kind: "track", trackId: "sound" },
 ];
 
@@ -119,7 +119,7 @@ describe("nearestTrackRow", () => {
   it("chooses the earlier track when equidistant", () => {
     const tied: readonly TimelineRow[] = [
       { kind: "track", trackId: "first" },
-      { kind: "slot", slotId: "between" },
+      { kind: "slot", slotId: "between", type: "number" },
       { kind: "track", trackId: "second" },
     ];
 
