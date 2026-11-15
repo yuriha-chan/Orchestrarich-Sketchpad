@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { validateNumericSlotReads } from "../core/slots/numeric-slots";
 import { slotReads } from "./execution";
-import { DEFAULT_BPM, DEFAULT_TRACKS, TRACK_COLORS, toInteger, type DurationUnit, type Placement, type Vec3 } from "./model";
+import { DEFAULT_BPM, DEFAULT_TRACKS, TRACK_COLORS, toInteger, type DurationUnit, type Integer, type Placement, type Vec3 } from "./model";
 import { DEFAULT_RECT_COLOR, type RectangleData } from "../blocks/rectangle";
 import { editDuration, type DurationData } from "../blocks/duration-data";
 import type { AdditionData } from "../blocks/addition";
@@ -172,6 +172,16 @@ function setAdditionInput(
     throw new Error(`Missing numeric input "${field}" on ${block.kind}`);
   }
   editData(id, (data) => declaration.commit(data, value));
+}
+
+function commitDialogueMessage(id: string, message: string): void {
+  const field = blockDefinition("dialogue").fields.find(
+    (candidate) => candidate.kind === "text" && candidate.key === "message",
+  );
+  if (field?.kind !== "text") {
+    throw new Error("dialogue message is not a text field");
+  }
+  editData(id, (data) => field.commit(data, message));
 }
 
 function createAnimation(
@@ -664,30 +674,32 @@ describe("rectangle slot selection", () => {
   });
 });
 
-describe("dialogue message slot selection", () => {
-  it("binds a string slot to the dialogue message", () => {
+describe("dialogue argument slot selection", () => {
+  it("binds a string slot to a declared dialogue argument", () => {
     const dialogueId = createDialogue();
+    commitDialogueMessage(dialogueId, "Hello <% message %>");
     const slotId = addSlot(null, "string");
 
+    useExperimentStore.getState().setSlotBinding(dialogueId, "arg:message", slotId);
     useExperimentStore.getState().setSlotBinding(dialogueId, "message", slotId);
 
-    expect(requiredBlock(dialogueId).slotBindings).toEqual({ message: slotId });
+    expect(requiredBlock(dialogueId).slotBindings).toEqual({
+      "arg:message": slotId,
+    });
   });
 
-  it("rejects binding a numeric slot to the dialogue message", () => {
+  it("binds string and numeric slots to mixed dialogue arguments", () => {
     const dialogueId = createDialogue();
+    commitDialogueMessage(dialogueId, "<% text %> <% count %>");
     const stringId = addSlot(null, "string");
     const numericId = addSlot(null, "number");
 
-    useExperimentStore
-      .getState()
-      .setSlotBinding(dialogueId, "message", stringId);
-    useExperimentStore
-      .getState()
-      .setSlotBinding(dialogueId, "message", numericId);
+    useExperimentStore.getState().setSlotBinding(dialogueId, "arg:text", stringId);
+    useExperimentStore.getState().setSlotBinding(dialogueId, "arg:count", numericId);
 
     expect(requiredBlock(dialogueId).slotBindings).toEqual({
-      message: stringId,
+      "arg:text": stringId,
+      "arg:count": numericId,
     });
   });
 
@@ -2249,3 +2261,416 @@ function integerCommandTypeChecks(): void {
   store.setSpan("block", 1.5, toInteger(2));
 }
 void integerCommandTypeChecks;
+
+function rippleInsert(position: Integer, amount: Integer): boolean {
+  return useExperimentStore.getState().rippleInsert(position, amount);
+}
+
+function createPlacementAt(
+  trackId: string,
+  kind: string,
+  start: number,
+  length: number,
+): string {
+  useExperimentStore.getState().create(trackId, kind, toInteger(start), toInteger(length));
+  const blocks = useExperimentStore.getState().blocks;
+  return blocks[blocks.length - 1].id;
+}
+
+function storeSnapshot() {
+  const state = useExperimentStore.getState();
+  return {
+    blocks: state.blocks,
+    tracks: state.tracks,
+    slots: state.slots,
+    loops: state.loops,
+    bpm: state.bpm,
+    selectedId: state.selectedId,
+    gridColumns: state.gridColumns,
+    gridRows: state.gridRows,
+    stageSpan: state.stageSpan,
+  };
+}
+
+describe("global ripple insertion geometry", () => {
+  it("inserts two cells at three for before, ending-at, crossing, starting-at and following blocks", () => {
+    const beforeId = createPlacementAt(DEFAULT_TRACKS[0].id, "addition", 0, 2);
+    const endingId = createPlacementAt(DEFAULT_TRACKS[0].id, "addition", 2, 1);
+    const crossingId = createPlacementAt(DEFAULT_TRACKS[1].id, "addition", 2, 4);
+    const startingId = createPlacementAt(DEFAULT_TRACKS[2].id, "addition", 3, 2);
+    const followingId = createPlacementAt(DEFAULT_TRACKS[2].id, "addition", 5, 2);
+    setAdditionInput(beforeId, "a", 7);
+    setAdditionInput(crossingId, "b", 9);
+    const dataBefore = useExperimentStore
+      .getState()
+      .blocks.map((block) => ({ id: block.id, data: block.data }));
+    const trackIds = useExperimentStore.getState().tracks.map((track) => track.id);
+    useExperimentStore.getState().select(crossingId);
+
+    const applied = rippleInsert(toInteger(3), toInteger(2));
+
+    expect(applied).toBe(true);
+    const state = useExperimentStore.getState();
+    expect(state.blocks.map((block) => block.id)).toEqual([
+      beforeId,
+      endingId,
+      crossingId,
+      startingId,
+      followingId,
+    ]);
+    expect(blockById(beforeId)).toMatchObject({ start: 0, length: 2 });
+    expect(blockById(endingId)).toMatchObject({ start: 2, length: 3 });
+    expect(blockById(crossingId)).toMatchObject({ start: 2, length: 6 });
+    expect(blockById(startingId)).toMatchObject({ start: 5, length: 2 });
+    expect(blockById(followingId)).toMatchObject({ start: 7, length: 2 });
+    for (const entry of dataBefore) {
+      expect(blockById(entry.id)?.data).toEqual(entry.data);
+    }
+    expect(state.tracks.map((track) => track.id)).toEqual(trackIds);
+    expect(state.selectedId).toBe(crossingId);
+  });
+});
+
+describe("global ripple insertion loops", () => {
+  it("maps nested and touching loop endpoints recursively without changing the tree or ids", () => {
+    useExperimentStore.getState().addLoopAtCell(2);
+    const outerId = useExperimentStore.getState().loops[0].id;
+    useExperimentStore.getState().setLoopBoundary(outerId, "end", 6);
+    useExperimentStore.getState().addLoopAtCell(3);
+    const nestedId = useExperimentStore.getState().loops[0].children[0].id;
+    useExperimentStore.getState().setLoopBoundary(nestedId, "end", 5);
+    useExperimentStore.getState().addLoopAtCell(6);
+    const siblingId = useExperimentStore.getState().loops[1].id;
+    useExperimentStore.getState().setLoopBoundary(siblingId, "end", 8);
+
+    expect(rippleInsert(toInteger(3), toInteger(2))).toBe(true);
+
+    const loops = useExperimentStore.getState().loops;
+    expect(loops.map((node) => ({
+      id: node.id,
+      start: node.start,
+      end: node.end,
+      children: node.children.map((child) => ({
+        id: child.id,
+        start: child.start,
+        end: child.end,
+      })),
+    }))).toEqual([
+      {
+        id: outerId,
+        start: 2,
+        end: 8,
+        children: [{ id: nestedId, start: 5, end: 7 }],
+      },
+      { id: siblingId, start: 8, end: 10, children: [] },
+    ]);
+  });
+});
+
+describe("global ripple insertion slot initializations", () => {
+  it("shifts shared and local number and string boundaries while preserving values, paths and bindings", () => {
+    useExperimentStore.getState().addLoopAtCell(0);
+    const loopId = useExperimentStore.getState().loops[0].id;
+    useExperimentStore.getState().setLoopBoundary(loopId, "end", 10);
+    const rectangleId = createRectangle(DEFAULT_TRACKS[1].id, 10);
+    const sharedNumber = addSlot(null);
+    const localNumber = addSlot(DEFAULT_TRACKS[1].id);
+    const sharedString = addSlot(null, "string");
+    const localString = addSlot(DEFAULT_TRACKS[1].id, "string");
+    const orphanId = addSlot(null);
+    useExperimentStore.getState().initializeSlot(sharedNumber, 2, [loopId], 4);
+    useExperimentStore.getState().initializeSlot(sharedNumber, 3, [loopId], 7);
+    useExperimentStore.getState().initializeSlot(sharedNumber, 6, [loopId], 9);
+    useExperimentStore.getState().initializeSlot(localNumber, 2, [loopId], 11);
+    useExperimentStore.getState().initializeSlot(localNumber, 3, [loopId], 13);
+    useExperimentStore.getState().initializeSlot(sharedString, 3, [loopId], "at");
+    useExperimentStore.getState().initializeSlot(sharedString, 6, [loopId], "after");
+    useExperimentStore.getState().initializeSlot(localString, 2, [loopId], "before");
+    useExperimentStore.getState().initializeSlot(localString, 3, [loopId], "at");
+    useExperimentStore.getState().setSlotBinding(rectangleId, "x", localNumber);
+    useExperimentStore.setState({
+      slots: useExperimentStore.getState().slots.map((slot) =>
+        slot.id === orphanId
+          ? ({
+              ...slot,
+              initializations: [
+                { boundary: 5, path: ["orphan-loop"], value: 3 },
+              ],
+            } as typeof slot)
+          : slot,
+      ),
+    });
+
+    expect(rippleInsert(toInteger(3), toInteger(2))).toBe(true);
+
+    expect(slotById(sharedNumber).initializations).toEqual([
+      { boundary: 2, path: [loopId], value: 4 },
+      { boundary: 5, path: [loopId], value: 7 },
+      { boundary: 8, path: [loopId], value: 9 },
+    ]);
+    expect(slotById(localNumber).initializations).toEqual([
+      { boundary: 2, path: [loopId], value: 11 },
+      { boundary: 5, path: [loopId], value: 13 },
+    ]);
+    expect(slotById(sharedString).initializations).toEqual([
+      { boundary: 5, path: [loopId], value: "at" },
+      { boundary: 8, path: [loopId], value: "after" },
+    ]);
+    expect(slotById(localString).initializations).toEqual([
+      { boundary: 2, path: [loopId], value: "before" },
+      { boundary: 5, path: [loopId], value: "at" },
+    ]);
+    expect(slotById(orphanId).initializations).toEqual([
+      { boundary: 7, path: ["orphan-loop"], value: 3 },
+    ]);
+    expect(requiredBlock(rectangleId).slotBindings).toEqual({ x: localNumber });
+    expect(useExperimentStore.getState().loops[0]).toMatchObject({
+      id: loopId,
+      start: 0,
+      end: 12,
+    });
+  });
+});
+
+describe("global ripple insertion media geometry", () => {
+  function createSoundAt(start: number, length: number): string {
+    return createPlacementAt(DEFAULT_TRACKS[2].id, "sound", start, length);
+  }
+
+  function phasesOf(kind: string, id: string) {
+    const block = requiredBlock(id);
+    return blockDefinition(kind).phases?.(block.data, block.length) ?? [];
+  }
+
+  it("inserts inside a fade-in and moves the fade boundary and synced duration", () => {
+    const id = createAnimation(DEFAULT_TRACKS[1].id, 0, 6);
+    editData(id, (data) => ({
+      ...(data as MediaData),
+      duration: 6,
+      syncBeatsToCellSpan: true,
+      fadeIn: 3,
+      fadeOut: 2,
+    }));
+
+    expect(rippleInsert(toInteger(1), toInteger(2))).toBe(true);
+
+    expect(requiredBlock(id)).toMatchObject({
+      start: 0,
+      length: 8,
+      data: {
+        duration: 8,
+        syncBeatsToCellSpan: true,
+        fadeIn: 5,
+        fadeOut: 2,
+      },
+    });
+    expect(phasesOf("animation", id)).toEqual([
+      { index: 0, offset: 0, length: 5 },
+      { index: 1, offset: 5, length: 1 },
+      { index: 2, offset: 6, length: 2 },
+    ]);
+  });
+
+  it("inserts inside the body while preserving fade lengths and shifting the fade-out start", () => {
+    const id = createSoundAt(4, 8);
+    editData(id, (data) => ({
+      ...(data as MediaData),
+      fadeIn: 2,
+      fadeOut: 3,
+    }));
+
+    expect(rippleInsert(toInteger(7), toInteger(2))).toBe(true);
+
+    expect(requiredBlock(id)).toMatchObject({
+      start: 4,
+      length: 10,
+      data: { fadeIn: 2, fadeOut: 3 },
+    });
+    expect(phasesOf("sound", id)).toEqual([
+      { index: 0, offset: 0, length: 2 },
+      { index: 1, offset: 2, length: 5 },
+      { index: 2, offset: 7, length: 3 },
+    ]);
+  });
+
+  it("inserts inside a fade-out and grows the fade-out phase", () => {
+    const id = createAnimation(DEFAULT_TRACKS[1].id, 2, 8);
+    editData(id, (data) => ({
+      ...(data as MediaData),
+      fadeIn: 2,
+      fadeOut: 3,
+    }));
+
+    expect(rippleInsert(toInteger(8), toInteger(2))).toBe(true);
+
+    expect(requiredBlock(id)).toMatchObject({
+      start: 2,
+      length: 10,
+      data: { fadeIn: 2, fadeOut: 5 },
+    });
+    expect(phasesOf("animation", id)).toEqual([
+      { index: 0, offset: 0, length: 2 },
+      { index: 1, offset: 2, length: 3 },
+      { index: 2, offset: 5, length: 5 },
+    ]);
+  });
+
+  it("inserts at a shared fade boundary and moves it with the insertion rule", () => {
+    const id = createSoundAt(0, 6);
+    editData(id, (data) => ({
+      ...(data as MediaData),
+      fadeIn: 2,
+      fadeOut: 4,
+    }));
+
+    expect(rippleInsert(toInteger(2), toInteger(2))).toBe(true);
+
+    expect(requiredBlock(id)).toMatchObject({
+      start: 0,
+      length: 8,
+      data: { fadeIn: 4, fadeOut: 4 },
+    });
+    expect(phasesOf("sound", id)).toEqual([
+      { index: 0, offset: 0, length: 4 },
+      { index: 1, offset: 4, length: 4 },
+    ]);
+  });
+
+  it("keeps absent fades absent", () => {
+    const id = createAnimation(DEFAULT_TRACKS[1].id, 0, 6);
+    editData(id, (data) => ({
+      ...(data as MediaData),
+      fadeIn: 0,
+      fadeOut: 0,
+    }));
+
+    expect(rippleInsert(toInteger(2), toInteger(2))).toBe(true);
+
+    expect(requiredBlock(id)).toMatchObject({
+      start: 0,
+      length: 8,
+      data: { fadeIn: 0, fadeOut: 0 },
+    });
+    expect(phasesOf("animation", id)).toEqual([
+      { index: 0, offset: 0, length: 8 },
+    ]);
+  });
+});
+
+describe("global ripple insertion duration and unrelated state", () => {
+  it("uses the length-change contract for synced and unsynced non-phased blocks without unrelated edits", () => {
+    useExperimentStore.getState().setBpm(90);
+    useExperimentStore.getState().setGridColumns(20);
+    useExperimentStore.getState().setGridRows(11);
+    useExperimentStore.getState().setStageSpan(7);
+    const syncedId = createPlacementAt(DEFAULT_TRACKS[1].id, "wait", 1, 3);
+    editData(syncedId, (data) => ({
+      ...(data as DurationData),
+      duration: 3,
+      durationUnit: "beats" as DurationUnit,
+      syncBeatsToCellSpan: true,
+    }));
+    const unsyncedId = createPlacementAt(DEFAULT_TRACKS[2].id, "wait", 2, 4);
+    editData(unsyncedId, (data) => ({
+      ...(data as DurationData),
+      duration: 4,
+      durationUnit: "seconds" as DurationUnit,
+      syncBeatsToCellSpan: false,
+    }));
+    const unrelatedId = createPlacementAt(DEFAULT_TRACKS[0].id, "addition", 0, 1);
+    setAdditionInput(unrelatedId, "a", 5);
+    const unrelatedData = { ...(requiredBlock(unrelatedId).data as AdditionData) };
+    const trackIds = useExperimentStore.getState().tracks.map((track) => track.id);
+    useExperimentStore.getState().select(unrelatedId);
+
+    expect(rippleInsert(toInteger(3), toInteger(2))).toBe(true);
+
+    expect(requiredBlock(syncedId)).toMatchObject({
+      start: 1,
+      length: 5,
+      data: {
+        duration: 5,
+        durationUnit: "beats",
+        syncBeatsToCellSpan: true,
+      },
+    });
+    expect(requiredBlock(unsyncedId)).toMatchObject({
+      start: 2,
+      length: 6,
+      data: {
+        duration: 4,
+        durationUnit: "seconds",
+        syncBeatsToCellSpan: false,
+      },
+    });
+    expect(requiredBlock(unrelatedId)).toMatchObject({ start: 0, length: 1 });
+    expect(requiredBlock(unrelatedId).data).toEqual(unrelatedData);
+    const state = useExperimentStore.getState();
+    expect(state.bpm).toBe(90);
+    expect(state.gridColumns).toBe(20);
+    expect(state.gridRows).toBe(11);
+    expect(state.stageSpan).toBe(7);
+    expect(state.selectedId).toBe(unrelatedId);
+    expect(state.tracks.map((track) => track.id)).toEqual(trackIds);
+  });
+});
+
+describe("global ripple insertion boundaries and invalid input", () => {
+  it("inserts at position zero and shifts content beginning at zero", () => {
+    useExperimentStore.getState().addLoopAtCell(0);
+    const loopId = useExperimentStore.getState().loops[0].id;
+    useExperimentStore.getState().setLoopBoundary(loopId, "end", 4);
+    const id = createPlacementAt(DEFAULT_TRACKS[0].id, "addition", 0, 2);
+    const slotId = addSlot(null);
+    useExperimentStore.getState().initializeSlot(slotId, 0, [loopId], 5);
+
+    expect(rippleInsert(toInteger(0), toInteger(2))).toBe(true);
+
+    expect(blockById(id)).toMatchObject({ start: 2, length: 2 });
+    expect(useExperimentStore.getState().loops[0]).toMatchObject({
+      id: loopId,
+      start: 2,
+      end: 6,
+    });
+    expect(slotById(slotId).initializations).toEqual([
+      { boundary: 2, path: [loopId], value: 5 },
+    ]);
+  });
+
+  it("returns true without edits when inserting beyond all content", () => {
+    const id = createPlacementAt(DEFAULT_TRACKS[0].id, "addition", 0, 2);
+    const slotId = addSlot(null);
+    useExperimentStore.getState().initializeSlot(slotId, 1, [], 5);
+    const before = storeSnapshot();
+
+    expect(rippleInsert(toInteger(10), toInteger(2))).toBe(true);
+
+    expect(storeSnapshot()).toEqual(before);
+    expect(blockById(id)).toMatchObject({ start: 0, length: 2 });
+  });
+
+  it("treats zero amount as a successful no-op", () => {
+    const id = createPlacementAt(DEFAULT_TRACKS[0].id, "addition", 2, 3);
+    const slotId = addSlot(null);
+    useExperimentStore.getState().initializeSlot(slotId, 3, [], 5);
+    const before = storeSnapshot();
+
+    expect(rippleInsert(toInteger(3), toInteger(0))).toBe(true);
+
+    expect(storeSnapshot()).toEqual(before);
+    expect(blockById(id)).toMatchObject({ start: 2, length: 3 });
+  });
+
+  it("returns false without edits for negative position or amount", () => {
+    const id = createPlacementAt(DEFAULT_TRACKS[0].id, "addition", 2, 3);
+    const slotId = addSlot(null);
+    useExperimentStore.getState().initializeSlot(slotId, 3, [], 5);
+    const before = storeSnapshot();
+
+    expect(rippleInsert(toInteger(-1), toInteger(2))).toBe(false);
+    expect(rippleInsert(toInteger(3), toInteger(-2))).toBe(false);
+
+    expect(storeSnapshot()).toEqual(before);
+    expect(blockById(id)).toMatchObject({ start: 2, length: 3 });
+  });
+});

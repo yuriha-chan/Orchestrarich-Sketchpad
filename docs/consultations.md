@@ -1,5 +1,87 @@
 # Consultation Ledger
 
+## Reader runtime checkpoint
+
+- Scope: bridge the supplied reader to existing dialogue phase execution and
+  structured stage presentation. Marker occurrence completes the current phase
+  and waits for the next phase start; final reader completion enables OK, which
+  completes the final phase. Intermediate phase termination retains presentation.
+- Counsel identified one conditional timing concern: allocation might precede
+  dialogue start, making constructor-time interpolation observably early.
+- Evidence: `TimelineSession.startBlock` in `src/editor/execution.ts` allocates
+  the instance in the first phase's start callback and immediately invokes
+  `startPhase` in the same synchronous call. There is no scheduled allocation
+  before logical start. Existing dialogue geometry and message arguments already
+  resolve at that allocation. This unit preserves that start-time capture; later
+  phase starts do not reread values or alter the fixed document.
+- No unresolved timing question on this execution path; runtime work is not
+  blocked. If preallocation is introduced later, revisit capture timing then.
+
+## Dialogue virtual reader integration
+
+- User request: "@virtual_reader.js @virtual_reader_display.js integrate them to dialog".
+- Evidence: supplied reader consumes a styled node tree and explicit phase offsets;
+  current dialogue consumes a literal or string-slot message and completes through OK.
+- User clarification: "parse markup: {red}The door opens,[door-open] and the monster appears.[appear-monster]{/red}{blue}What should I do?{/blue}"
+  with phases start to door-open, door-open to appear-monster, and appear-monster
+  to end; "phase semantics: same as fade-in, fade-out. draw draggable phase boundary in editor".
+- Settled: color tags form styled text; inline markers divide reveal into timeline
+  phases. Existing phase barriers and container lifetime apply, with draggable
+  boundaries in the editor. Do not reopen these semantics.
+- Open: runtime slot messages can have different markers from the authored phase
+  layout; the governing source and mismatch behavior are unspecified. Introducing
+  three phases in a one-cell placement also requires an authoring timing policy;
+  initial boundary positions for longer placements are unspecified.
+- Counsel checkpoint: these are concrete observable authoring/runtime decisions,
+  not a reason to ask the User to choose internal APIs or redefine phase barriers.
+- Status: integration planning blocked on these questions; no implementation changes
+  made. Geometry, slot binding, configurable speed, OK completion and owned cleanup
+  are to be preserved. Malformed markup/escaping details remain unspecified, not
+  independently escalated as blocking without a concrete need.
+
+### Fixed dialogue template and ripple expansion
+
+- User resolves message structure: "let's make the message is non-slottable string
+  (like format string) and introduce <% x %> to embed plain string/number values
+  inside the fixed message". This supersedes preserving whole-message slot binding;
+  placeholder inputs retain number/string slot support. Embedded values are plain
+  text, not authored markup or phase markers.
+- User requests: "0 implement ripple edit (insert space at specified position and move all following blocks backward)"
+  and "1 expand a block if it is too short using riple edit". Item "2" is empty.
+- Established: ripple insertion is required and is used to expand short dialogue
+  placements. Open: treatment of other spans crossing insertion, loop boundaries
+  and gap initializations, plus initial phase allocation (the unanswered question).
+- Affected implementation remains blocked pending focused clarification; no code
+  changes yet. Ripple is an explicit scope addition, not an inferred workaround.
+- Subsequent answers settle rightward, timeline-global insertion, loop growth,
+  and evenly divided initial dialogue phases. Crossing-span question answered:
+  "start does not move, end move by insertion => expand".
+- Ripple geometry and initial allocation questions are closed. Implementation
+  proceeds with coordinate insertion: endpoints at/after insertion shift right,
+  earlier endpoints remain; crossing spans expand. The example of dialogue ending
+  at insertion also expands. Loop and initialization identities remain stable.
+
+### Dialogue authoring collision and minimum resize
+
+- Ripple and parser units are implemented and personally reviewed; authoring
+  integration has not started. Counsel checkpoint identified two reachable
+  authoring cases not covered by the initial-allocation approval.
+- A dialogue containing a loop is valid authored geometry, even though the
+  execution pilot rejects it. Evenly allocating new phases can put a boundary
+  strictly inside that loop, conflicting with existing phase placement rules.
+  Example: dialogue 0–6 containing loop 1–5; adding one marker places its boundary
+  at 3. Ask whether to reject that text edit or apply a different authoring rule.
+- Original expansion answer followed the question "should adding markers expand
+  a block that is too short, or require resizing first?" Its scope settles marker
+  addition, but does not settle manually dragging a three-phase dialogue below
+  three cells. Ask what should happen at that minimum (clamp, reject, or ripple).
+- Status: affected authoring integration stopped pending User decisions. Existing
+  loop validation is not relaxed and no resize policy is implemented by assumption.
+- User answers: "1 existing rule apply\n2 reject the resize". Preserve loop/phase
+  validation, including rejection of incompatible message edits. Reject manual
+  resize below the positive-cell phase minimum; do not ripple or clamp that resize.
+  Authoring integration is unblocked.
+
 ## Repair schedule and block/input boundaries
 
 - Affected work: the approved plan for bugs, M1-M5, test corrections, block

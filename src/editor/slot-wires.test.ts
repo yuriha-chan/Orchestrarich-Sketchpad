@@ -99,14 +99,15 @@ type BlockOverrides = {
   trackId: string;
   start?: number;
   length?: number;
+  data?: unknown;
   slotBindings?: Partial<Record<string, string>>;
 };
 
 function block(kind: string, overrides: BlockOverrides): Placement {
-  const { start = 0, length = 1, ...rest } = overrides;
+  const { start = 0, length = 1, data = {}, ...rest } = overrides;
   return {
     kind,
-    data: {},
+    data,
     start: toInteger(start),
     length: toInteger(length),
     cooperativeSkip: false,
@@ -264,16 +265,53 @@ describe("slotWires", () => {
     expect(slotWires(rows, [block], layout)).toEqual([]);
   });
 
-  it("marks a wire from a string slot with its value type", () => {
+  it("marks a wire from a string slot to a dialogue argument with its value type", () => {
     const line = block("dialogue", {
       id: "line",
       trackId: "first",
       start: 0,
-      slotBindings: { message: "text-slot" },
+      data: {
+        message: "<% message %>",
+        arguments: {},
+        phaseLengths: [1],
+        phaseMarkers: [],
+      },
+      slotBindings: { "arg:message": "text-slot" },
     });
 
     expect(slotWires(rows, [line], layout)).toEqual([
-      { key: "line:message", x: 45, blockBottomY: 38, slotY: 180, type: "string" },
+      {
+        key: "line:arg:message",
+        x: 105,
+        blockBottomY: 38,
+        slotY: 180,
+        type: "string",
+      },
+    ]);
+  });
+
+  it("uses the numeric slot type for a numeric dialogue argument wire", () => {
+    const line = block("dialogue", {
+      id: "line",
+      trackId: "first",
+      start: 0,
+      data: {
+        message: "<% count %>",
+        arguments: {},
+        phaseLengths: [1],
+        phaseMarkers: [],
+      },
+      slotBindings: { "arg:count": "first-slot" },
+    });
+
+    expect(slotWires(rows, [line], layout)).toEqual([
+      {
+        key: "line:arg:count",
+        x: 105,
+        blockBottomY: 38,
+        slotY: 60,
+        type: "number",
+      },
     ]);
   });
 

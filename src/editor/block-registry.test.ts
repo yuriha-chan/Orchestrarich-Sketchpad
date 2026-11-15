@@ -111,6 +111,9 @@ describe("block data conversion", () => {
       message: DEFAULT_DIALOGUE_MESSAGE,
       x: 1, y: 5, w: 14, h: 3, rectUnit: "span",
       charsPerSecond: DEFAULT_DIALOGUE_CHARS_PER_SECOND,
+      arguments: {},
+      phaseLengths: [2],
+      phaseMarkers: [],
     });
     expect(camera.createData(2)).toEqual({
       duration: 2,
@@ -227,6 +230,9 @@ describe("block data conversion", () => {
       message: DEFAULT_DIALOGUE_MESSAGE,
       x: 1, y: 5, w: 14, h: 3, rectUnit: "span",
       charsPerSecond: DEFAULT_DIALOGUE_CHARS_PER_SECOND,
+      arguments: {},
+      phaseLengths: [4],
+      phaseMarkers: [],
     });
     expect(addition.convertFrom(carried ?? {}, 4)).toEqual({
       inputA: 0,
@@ -387,7 +393,6 @@ describe("derived block panel", () => {
       { key: "h", label: "Height", direction: "input", type: "number" },
     ]);
     expect(blockDefinition("dialogue").slotProperties).toEqual([
-      { key: "message", label: "Message", direction: "input", type: "string" },
       { key: "x", label: "X", direction: "input", type: "number" },
       { key: "y", label: "Y", direction: "input", type: "number" },
       { key: "w", label: "Width", direction: "input", type: "number" },

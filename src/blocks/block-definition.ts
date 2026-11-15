@@ -291,7 +291,14 @@ export interface BlockDefinition<T = unknown> {
     columnCount: number,
     context?: TimelineGestureContext,
   ) => TimelineGesture<T>;
+  readonly minimumLength?: (data: T) => number;
   readonly onLengthChange?: (data: T, length: number) => T;
+  readonly onSpaceInsert?: (
+    data: T,
+    offset: number,
+    amount: number,
+    length: number,
+  ) => T;
   readonly createExecution: (
     context: ExecutionContext,
     block: Placement<T>,

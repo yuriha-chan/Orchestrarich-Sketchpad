@@ -43,6 +43,14 @@ export function createStageStore() {
             : item,
         ),
       })),
+    enableDialogueConfirmation: (id: string, confirm: () => void) =>
+      set((state) => ({
+        items: state.items.map((item) =>
+          item.id === id && item.type === "dialogue"
+            ? { ...item, confirm }
+            : item,
+        ),
+      })),
     updateAnimationPlayback: (id: string, playback: StageAnimationPlayback) =>
       set((state) => ({
         items: state.items.map((item) =>

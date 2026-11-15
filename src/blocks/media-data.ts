@@ -114,3 +114,19 @@ export function onMediaLengthChange(
   const clamped = clampFadesToLength(withDuration.fadeIn, withDuration.fadeOut, length);
   return { ...withDuration, ...clamped };
 }
+
+export function onMediaSpaceInsert(
+  data: MediaData,
+  offset: number,
+  amount: number,
+  length: number,
+): MediaData {
+  const map = (value: number): number =>
+    value >= offset ? value + amount : value;
+  const newLength = length + amount;
+  return {
+    ...onDurationLengthChange(data, newLength),
+    fadeIn: map(data.fadeIn),
+    fadeOut: newLength - map(length - data.fadeOut),
+  };
+}

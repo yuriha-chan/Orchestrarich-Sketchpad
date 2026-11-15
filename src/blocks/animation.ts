@@ -15,6 +15,7 @@ import {
   mediaFromCarry,
   mediaPhases,
   onMediaLengthChange,
+  onMediaSpaceInsert,
   type MediaData,
 } from "./media-data";
 import {
@@ -79,6 +80,7 @@ const animation: BlockDefinitionSpec<MediaData> = {
   phases: (data, length) => mediaPhases(data.fadeIn, data.fadeOut, length),
   timelineGesture: mediaGesture,
   onLengthChange: onMediaLengthChange,
+  onSpaceInsert: onMediaSpaceInsert,
   createExecution: (context, block) =>
     new MediaExecution(
       block,

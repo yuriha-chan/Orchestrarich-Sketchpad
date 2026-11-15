@@ -1,3 +1,5 @@
+import type { TagNode } from "../text/styled-text.ts";
+
 export type StageLayer = "screen" | "card";
 
 export interface StageDialogueCard {
@@ -5,14 +7,14 @@ export interface StageDialogueCard {
   readonly type: "dialogue";
   readonly layer: "screen";
   readonly label: string;
-  readonly text: string;
+  readonly document: TagNode;
   readonly revealed: number;
   readonly x: number;
   readonly y: number;
   readonly w: number;
   readonly h: number;
   readonly unit: StageRectUnit;
-  readonly confirm: () => void;
+  readonly confirm: (() => void) | null;
 }
 
 export interface StageAnimationPlayback {
@@ -57,6 +59,10 @@ export interface StageActions {
   readonly addAnimation: (card: StageAnimationCard) => void;
   readonly addRectangle: (rectangle: StageRectangle) => void;
   readonly updateDialogueReveal: (id: string, revealed: number) => void;
+  readonly enableDialogueConfirmation: (
+    id: string,
+    confirm: () => void,
+  ) => void;
   readonly updateAnimationPlayback: (
     id: string,
     playback: StageAnimationPlayback,

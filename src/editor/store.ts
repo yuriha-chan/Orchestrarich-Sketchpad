@@ -1,4 +1,4 @@
-import { current } from "immer";
+import { castDraft, current, produce, type Draft } from "immer";
 import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
 import type {
@@ -17,6 +17,7 @@ import {
   nextFreeStart,
   MIN_GRID_SIZE,
   TRACK_COLORS,
+  toInteger,
 } from "./model";
 import {
   allLoops,
@@ -30,7 +31,7 @@ import {
 } from "./loops";
 import type { WorkspaceId } from "./workspaces";
 import { blockDefinition } from "../blocks/builtin-blocks";
-import { effectiveSlotProperties } from "../blocks/block-definition";
+import { effectiveSlotProperties, type BlockDefinition } from "../blocks/block-definition";
 import { compilePlacement, phaseOffsets } from "./execution-definition";
 import {
   acceptsSlotType,
@@ -60,6 +61,7 @@ interface ExperimentState {
   create: (trackId: string, kind: string, start: Integer, length: Integer) => void;
   move: (id: string, trackId: string, start: Integer) => void;
   resize: (id: string, length: Integer) => boolean;
+  rippleInsert: (position: Integer, amount: Integer) => boolean;
   setSpan: (
     id: string,
     start: Integer,
@@ -132,6 +134,10 @@ function applySpan(
   length: Integer,
   update?: (data: unknown) => unknown,
 ): boolean {
+  const definition = blockDefinition(block.kind);
+  if ((definition.minimumLength?.(block.data) ?? 0) > length) {
+    return false;
+  }
   if (
     !canPlace(
       state.tracks,
@@ -143,9 +149,9 @@ function applySpan(
   ) {
     return false;
   }
-  const definition = blockDefinition(block.kind);
   let data = definition.onLengthChange?.(block.data, length) ?? block.data;
   if (update !== undefined) data = update(data);
+  if ((definition.minimumLength?.(data) ?? 0) > length) return false;
   if (!phasesRespectLoops({ ...block, start, length, data }, allLoops(state.loops))) return false;
   block.start = start;
   block.length = length;
@@ -232,6 +238,96 @@ function cloneSlot(slot: Slot, id: string, trackId: string) {
       path: [...entry.path],
     })),
   };
+}
+
+type RippleState = Draft<Pick<ExperimentState, "blocks" | "loops" | "slots">>;
+type CandidateState = Pick<ExperimentState, "blocks" | "loops" | "slots">;
+
+function commitBlockData(block: Placement, data: unknown, definition: BlockDefinition): void {
+  const previous = effectiveSlotProperties(definition, block.data);
+  const keys = new Set(effectiveSlotProperties(definition, data).map((property) => property.key));
+  block.data = data;
+  if (block.slotBindings !== undefined) {
+    for (const property of previous) {
+      if (!keys.has(property.key)) delete block.slotBindings[property.key];
+    }
+    if (Object.keys(block.slotBindings).length === 0) delete block.slotBindings;
+  }
+}
+
+function mapInserted(value: number, position: number, amount: number): number {
+  return value >= position ? value + amount : value;
+}
+
+function rippleBlocks(
+  blocks: Placement[],
+  position: Integer,
+  amount: Integer,
+): void {
+  for (const block of blocks) {
+    const originalStart = block.start;
+    const originalLength = block.length;
+    const start = toInteger(mapInserted(originalStart, position, amount));
+    const end = toInteger(
+      mapInserted(originalStart + originalLength, position, amount),
+    );
+    const length = toInteger(end - start);
+    if (length > originalLength) {
+      const definition = blockDefinition(block.kind);
+      const offset = toInteger(position - originalStart);
+      block.data =
+        definition.onSpaceInsert?.(block.data, offset, amount, originalLength) ??
+        definition.onLengthChange?.(block.data, length) ??
+        block.data;
+    }
+    block.start = start;
+    block.length = length;
+  }
+}
+
+function rippleLoops(
+  loops: Draft<LoopNode>[],
+  position: Integer,
+  amount: Integer,
+): void {
+  for (const loop of loops) {
+    loop.start = mapInserted(loop.start, position, amount);
+    loop.end = mapInserted(loop.end, position, amount);
+    rippleLoops(loop.children, position, amount);
+  }
+}
+
+function rippleSlotInitializations(
+  initializations: WritableSlotInitialization<number | string>[],
+  position: Integer,
+  amount: Integer,
+): void {
+  for (const initialization of initializations) {
+    initialization.boundary = mapInserted(
+      initialization.boundary,
+      position,
+      amount,
+    );
+  }
+}
+
+function rippleState(
+  state: RippleState,
+  position: Integer,
+  amount: Integer,
+): boolean {
+  if (position < 0 || amount < 0) {
+    return false;
+  }
+  if (amount === 0) {
+    return true;
+  }
+  rippleBlocks(state.blocks, position, amount);
+  rippleLoops(state.loops, position, amount);
+  for (const slot of state.slots) {
+    rippleSlotInitializations(slot.initializations, position, amount);
+  }
+  return true;
 }
 
 let nextId = 1;
@@ -400,6 +496,13 @@ export const useExperimentStore = create<ExperimentState>()(
       });
       return applied;
     },
+    rippleInsert: (position, amount) => {
+      let applied = false;
+      set((state) => {
+        applied = rippleState(state, position, amount);
+      });
+      return applied;
+    },
     setSpan: (id, start, length, update) => {
       let applied = false;
       set((state) => {
@@ -502,32 +605,49 @@ export const useExperimentStore = create<ExperimentState>()(
       }),
     editBlockData: (id, update) =>
       set((state) => {
-        editBlock(state, id, (block) => {
-          const data = update(block.data);
+        const index = state.blocks.findIndex((candidate) => candidate.id === id);
+        if (index === -1) {
+          return;
+        }
+        const block = state.blocks[index];
+        const definition = blockDefinition(block.kind);
+        const data = update(block.data);
+        if (definition.minimumLength === undefined) {
           if (!phasesRespectLoops({ ...block, data }, allLoops(state.loops))) {
             return;
           }
-          const previousProperties = effectiveSlotProperties(
-            blockDefinition(block.kind),
-            block.data,
-          );
-          block.data = data;
-          const properties = effectiveSlotProperties(
-            blockDefinition(block.kind),
-            data,
-          );
-          if (block.slotBindings !== undefined) {
-            const keys = new Set(properties.map((property) => property.key));
-            for (const property of previousProperties) {
-              if (!keys.has(property.key)) {
-                delete block.slotBindings[property.key];
-              }
-            }
-            if (Object.keys(block.slotBindings).length === 0) {
-              delete block.slotBindings;
-            }
+          commitBlockData(block, data, definition);
+          return;
+        }
+        const requiredLength = definition.minimumLength(data);
+        const base: CandidateState = {
+          blocks: current(state.blocks),
+          loops: current(state.loops),
+          slots: current(state.slots),
+        };
+        const candidate = produce(base, (draft) => {
+          const target = draft.blocks[index];
+          const missing = requiredLength - target.length;
+          if (missing > 0) {
+            rippleState(
+              draft,
+              toInteger(target.start + target.length),
+              toInteger(missing),
+            );
           }
+          commitBlockData(target, definition.onLengthChange?.(data, target.length) ?? data, definition);
         });
+        if (
+          !allPhasesRespectLoops(
+            candidate.blocks,
+            allLoops(candidate.loops),
+          )
+        ) {
+          return;
+        }
+        state.blocks = candidate.blocks;
+        state.loops = candidate.loops;
+        state.slots = castDraft(candidate.slots);
       }),
     addSlot: (trackId, type = "number") =>
       set((state) => {

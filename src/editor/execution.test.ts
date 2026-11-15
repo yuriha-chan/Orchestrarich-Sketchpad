@@ -27,6 +27,7 @@ import type {
   StagePrimitive,
   StageRectangle,
 } from "../core/blocks/presentation.ts";
+import { flattenText, type TagNode } from "../core/text/styled-text.ts";
 import { DEFAULT_RECT_COLOR } from "../blocks/rectangle";
 import {
   DEFAULT_DIALOGUE_CHARS_PER_SECOND,
@@ -38,7 +39,6 @@ const freshBlockLookup = vi.hoisted(() => ({
   definition: null as import("../blocks/block-definition").BlockDefinition | null,
   calls: [] as string[],
 }));
-
 vi.mock("../blocks/builtin-blocks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../blocks/builtin-blocks")>();
   return {
@@ -108,18 +108,28 @@ function placement(overrides: PlacementOverrides = {}): Placement {
     ...rest,
   };
   if (kind === "dialogue") {
+    const definition = blockDefinition("dialogue") as BlockDefinition<DialogueData>;
+    const message = definition.fields.find(
+      (field) => field.kind === "text" && field.key === "message",
+    );
+    if (message?.kind !== "text") throw new Error("Dialogue message field is missing");
+    const overrides = data as Partial<DialogueData> | undefined;
+    const authored = message.commit(
+      definition.createData(length),
+      overrides?.message ?? DEFAULT_DIALOGUE_MESSAGE,
+    );
     return {
       ...base,
       kind,
       data: {
-        message: DEFAULT_DIALOGUE_MESSAGE,
+        ...authored,
         x: x ?? 0,
         y: y ?? 0,
         w: w ?? 1,
         h: h ?? 1,
         rectUnit: rectUnit ?? "span",
         charsPerSecond: charsPerSecond ?? DEFAULT_DIALOGUE_CHARS_PER_SECOND,
-        ...(data as Partial<DialogueData> | undefined),
+        ...overrides,
       },
     };
   }
@@ -338,15 +348,20 @@ function setup(
     rectangleXs,
     rectangleXsByPlacement,
     stage,
-    advanceDialogue: (placementId: string) => {
-      const instance = [...startedInstances]
-        .reverse()
-        .find((instance) => instance.placement.id === placementId)!;
-      const dialogue = stage.getState().items.find(
-        (item): item is StageDialogueCard =>
-          item.id === instance.id && item.type === "dialogue",
-      )!;
-      dialogue.confirm();
+    advanceDialogue: async (placementId: string) => {
+      for (let attempt = 0; attempt < 2000; attempt += 1) {
+        const dialogue = dialogueCard(
+          { startedInstances, stage },
+          placementId,
+        );
+        if (dialogue.confirm !== null) {
+          dialogue.confirm();
+          await vi.advanceTimersByTimeAsync(0);
+          return;
+        }
+        await vi.advanceTimersByTimeAsync(16);
+      }
+      throw new Error(`Dialogue "${placementId}" did not enable confirmation`);
     },
     snapshot: (): TimelineSnapshot | null => snapshot,
     blockState: (id: string) =>
@@ -367,17 +382,39 @@ function stagePrimitive(
   return item;
 }
 
-function dialogueText(
-  run: ReturnType<typeof setup>,
+function dialogueCard(
+  run: {
+    readonly startedInstances: readonly ExecutionInstance[];
+    readonly stage: ReturnType<typeof createStageStore>;
+  },
   placementId: string,
-): string {
-  const instance = run.startedInstances.find(
-    (started) => started.placement.id === placementId,
-  );
+): StageDialogueCard {
+  const instance = [...run.startedInstances]
+    .reverse()
+    .find((started) => started.placement.id === placementId);
   if (instance === undefined) {
     throw new Error(`No started instance "${placementId}"`);
   }
-  return (stagePrimitive(run, instance.id) as StageDialogueCard).text;
+  const item = run.stage
+    .getState()
+    .items.find(
+      (candidate): candidate is StageDialogueCard =>
+        candidate.id === instance.id && candidate.type === "dialogue",
+    );
+  if (item === undefined) {
+    throw new Error(`No dialogue for "${placementId}"`);
+  }
+  return item;
+}
+
+function dialogueText(
+  run: {
+    readonly startedInstances: readonly ExecutionInstance[];
+    readonly stage: ReturnType<typeof createStageStore>;
+  },
+  placementId: string,
+): string {
+  return flattenText(dialogueCard(run, placementId).document);
 }
 
 function rectangleItem(run: ReturnType<typeof setup>, placementId: string) {
@@ -411,7 +448,7 @@ describe("toTimelineDefinition", () => {
 
     expect(definition.tracks).toHaveLength(DEFAULT_TRACKS.length);
     expect(definition.tracks[0].blocks).toEqual([
-      { id: "dialogue", start: 0, length: 1, cooperativeSkip: false },
+      { id: "dialogue~0", start: 0, length: 1, cooperativeSkip: false },
     ]);
     expect(definition.tracks[1].blocks).toEqual([]);
     expect(definition.tracks[2].blocks).toEqual([
@@ -452,7 +489,7 @@ describe("toTimelineDefinition", () => {
     expect(definition.tracks[3]).toEqual({
       id: "extra",
       blocks: [
-        { id: "extra-block", start: 0, length: 1, cooperativeSkip: false },
+        { id: "extra-block~0", start: 0, length: 1, cooperativeSkip: false },
       ],
     });
   });
@@ -709,11 +746,19 @@ describe("TimelineSession", () => {
     expect(run.session.snapshot.blocks[0].state).toBe("running");
 
     for (let iteration = 0; iteration < 3; iteration += 1) {
-      run.advanceDialogue("line");
+      await run.advanceDialogue("line");
       await vi.advanceTimersByTimeAsync(0);
     }
 
     expect(run.startedInstances).toHaveLength(3);
+    expect(
+      new Set(run.startedInstances.map((instance) => instance.id)).size,
+    ).toBe(3);
+    expect(
+      run.startedInstances.every(
+        (instance) => instance.placement.id === "line",
+      ),
+    ).toBe(true);
     expect(run.finalized).toEqual(["line", "line", "line"]);
     expect(run.session.snapshot.phase).toBe("finished");
     expect(run.session.snapshot.time).toBe(1);
@@ -805,7 +850,7 @@ describe("TimelineSession", () => {
         .items.filter((item) => item.type === "rectangle"),
     ).toHaveLength(1);
 
-    run.advanceDialogue("gate");
+    await run.advanceDialogue("gate");
     await vi.advanceTimersByTimeAsync(0);
 
     expect(run.stage.getState().items).toEqual([]);
@@ -912,7 +957,7 @@ describe("TimelineSession", () => {
 
   it("waits at the end barrier for the animation after the dialogue advances", async () => {
     const run = setup([
-      placement({ id: "line", kind: "dialogue" }),
+      placement({ id: "line", kind: "dialogue", data: { message: "hi" } }),
       placement({
         id: "door",
         trackId: DEFAULT_TRACKS[1].id,
@@ -926,13 +971,13 @@ describe("TimelineSession", () => {
     expect(run.snapshot()?.time).toBe(0);
     expect([...(run.snapshot()?.blockingBlockIds ?? [])].sort()).toEqual([
       "door~0",
-      "line",
+      "line~0",
     ]);
 
-    run.advanceDialogue("line");
+    await run.advanceDialogue("line");
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(run.blockState("line")).toBe("completed");
+    expect(run.blockState("line~0")).toBe("completed");
     expect(run.snapshot()?.blockingBlockIds).toEqual(["door~0"]);
 
     await vi.advanceTimersByTimeAsync(500);
@@ -1091,12 +1136,12 @@ describe("TimelineSession", () => {
     await vi.advanceTimersByTimeAsync(SKIP_FADE_MS);
 
     expect(run.blockState("sfx~0")).toBe("completed");
-    expect(run.blockState("line")).toBe("running");
+    expect(run.blockState("line~0")).toBe("running");
     expect(run.snapshot()?.time).toBe(0);
-    expect(run.snapshot()?.blockingBlockIds).toEqual(["line"]);
+    expect(run.snapshot()?.blockingBlockIds).toEqual(["line~0"]);
     expect(run.activities).toContain("Skip (user): sfx at t=0");
 
-    run.advanceDialogue("line");
+    await run.advanceDialogue("line");
     await vi.advanceTimersByTimeAsync(0);
 
     expect(run.snapshot()?.time).toBe(1);
@@ -1137,7 +1182,7 @@ describe("TimelineSession", () => {
         length: 3,
         cooperativeSkip: true,
       }),
-      placement({ id: "line", kind: "dialogue", start: 1, length: 1 }),
+      placement({ id: "line", kind: "dialogue", start: 1, length: 1, data: { message: "hi" } }),
     ]);
 
     run.session.start();
@@ -1149,7 +1194,7 @@ describe("TimelineSession", () => {
       false,
     );
 
-    run.advanceDialogue("line");
+    await run.advanceDialogue("line");
     await vi.advanceTimersByTimeAsync(0);
 
     expect(run.activities).toContain("Skip (cooperative): bgm at t=1");
@@ -1245,7 +1290,7 @@ describe("TimelineSession", () => {
       playback: { positionMs: 500, playing: false },
     });
 
-    run.advanceDialogue("gate");
+    await run.advanceDialogue("gate");
     await vi.advanceTimersByTimeAsync(0);
     expect(stagePrimitive(run, clip.id)).toMatchObject({
       id: presentation.id,
@@ -1263,7 +1308,7 @@ describe("TimelineSession", () => {
     });
     expect(run.startedInstances.filter((instance) => instance.placement.id === "clip")).toEqual([clip]);
 
-    run.advanceDialogue("end-gate");
+    await run.advanceDialogue("end-gate");
     await vi.advanceTimersByTimeAsync(0);
     expect(run.finalizedInstances).toContain(clip);
     expect(run.stage.getState().items).toEqual([]);
@@ -1274,23 +1319,27 @@ describe("TimelineSession", () => {
     const run = setup([placement({ id: "line" })]);
     expect(run.stage.getState().items).toEqual([]);
     run.session.start();
-    const instance = run.startedInstances.find(
-      (started) => started.placement.id === "line",
-    )!;
-    const dialogue = stagePrimitive(run, instance.id) as StageDialogueCard;
+    const dialogue = dialogueCard(run, "line");
     expect(dialogue).toMatchObject({
       type: "dialogue",
       layer: "screen",
-      text: "lazy dog jumps ...",
       label: "Dialogue @0",
+      revealed: 0,
     });
-    expect(typeof dialogue.confirm).toBe("function");
-    expect(run.blockState("line")).toBe("running");
+    expect(flattenText(dialogue.document)).toBe(DEFAULT_DIALOGUE_MESSAGE);
+    expect(dialogue.confirm).toBeNull();
+    expect(
+      typeof run.stage.getState().enableDialogueConfirmation,
+    ).toBe("function");
+    expect(run.blockState("line~0")).toBe("running");
 
-    dialogue.confirm();
+    await vi.advanceTimersByTimeAsync(2000);
+    const confirmed = dialogueCard(run, "line").confirm;
+    expect(typeof confirmed).toBe("function");
+    confirmed!();
     expect(run.stage.getState().items).toEqual([]);
     await vi.advanceTimersByTimeAsync(0);
-    expect(run.blockState("line")).toBe("completed");
+    expect(run.blockState("line~0")).toBe("completed");
     run.session.dispose();
   });
 
@@ -1301,14 +1350,7 @@ describe("TimelineSession", () => {
 
     run.session.start();
 
-    const instance = run.startedInstances.find(
-      (started) => started.placement.id === "line",
-    )!;
-    expect(stagePrimitive(run, instance.id)).toMatchObject({
-      type: "dialogue",
-      layer: "screen",
-      text: "The cat sleeps.",
-    });
+    expect(dialogueText(run, "line")).toBe("The cat sleeps.");
     run.session.dispose();
   });
 
@@ -1317,14 +1359,7 @@ describe("TimelineSession", () => {
 
     run.session.start();
 
-    const instance = run.startedInstances.find(
-      (started) => started.placement.id === "line",
-    )!;
-    expect(stagePrimitive(run, instance.id)).toMatchObject({
-      type: "dialogue",
-      layer: "screen",
-      text: "",
-    });
+    expect(dialogueText(run, "line")).toBe("");
     run.session.dispose();
   });
 
@@ -1333,8 +1368,8 @@ describe("TimelineSession", () => {
       [
         placement({
           id: "line",
-          data: { message: "literal message" },
-          slotBindings: { message: "greeting" },
+          data: { message: "literal <% message %>" },
+          slotBindings: { "arg:message": "greeting" },
         }),
       ],
       120,
@@ -1348,14 +1383,7 @@ describe("TimelineSession", () => {
 
     run.session.start();
 
-    const instance = run.startedInstances.find(
-      (started) => started.placement.id === "line",
-    )!;
-    expect(stagePrimitive(run, instance.id)).toMatchObject({
-      type: "dialogue",
-      layer: "screen",
-      text: "Hello from a slot",
-    });
+    expect(dialogueText(run, "line")).toBe("literal Hello from a slot");
     run.session.dispose();
   });
 
@@ -1364,7 +1392,8 @@ describe("TimelineSession", () => {
       [
         placement({
           id: "line",
-          slotBindings: { message: "empty-text" },
+          data: { message: "<% message %>" },
+          slotBindings: { "arg:message": "empty-text" },
         }),
       ],
       120,
@@ -1378,14 +1407,7 @@ describe("TimelineSession", () => {
 
     run.session.start();
 
-    const instance = run.startedInstances.find(
-      (started) => started.placement.id === "line",
-    )!;
-    expect(stagePrimitive(run, instance.id)).toMatchObject({
-      type: "dialogue",
-      layer: "screen",
-      text: "",
-    });
+    expect(dialogueText(run, "line")).toBe("");
     run.session.dispose();
   });
 
@@ -1483,26 +1505,26 @@ describe("TimelineSession", () => {
 
     run.session.start();
 
-    const instance = run.startedInstances.find(
-      (started) => started.placement.id === "line",
-    )!;
-    const dialogue = () => stagePrimitive(run, instance.id) as StageDialogueCard;
-    expect(dialogue()).toMatchObject({ text: "abcd", revealed: 0 });
+    const dialogue = () => dialogueCard(run, "line");
+    expect(flattenText(dialogue().document)).toBe("abcd");
+    expect(dialogue().revealed).toBe(0);
+    expect(dialogue().confirm).toBeNull();
+    await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(1);
 
-    await vi.advanceTimersByTimeAsync(100);
-    expect(dialogue().revealed).toBe(1);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(dialogue().revealed).toBeGreaterThan(0);
+    expect(dialogue().revealed).toBeLessThan(4);
+    expect(dialogue().confirm).toBeNull();
 
-    await vi.advanceTimersByTimeAsync(100);
-    expect(dialogue().revealed).toBe(2);
-
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(2000);
     expect(dialogue().revealed).toBe(4);
     expect(vi.getTimerCount()).toBe(0);
+    expect(typeof dialogue().confirm).toBe("function");
 
-    run.advanceDialogue("line");
+    dialogue().confirm!();
     await vi.advanceTimersByTimeAsync(0);
-    expect(run.blockState("line")).toBe("completed");
+    expect(run.blockState("line~0")).toBe("completed");
     run.session.dispose();
   });
 
@@ -1524,51 +1546,55 @@ describe("TimelineSession", () => {
 
     run.session.start();
 
-    const instance = run.startedInstances.find(
-      (started) => started.placement.id === "line",
-    )!;
-    expect(stagePrimitive(run, instance.id)).toMatchObject({
-      type: "dialogue",
-      text: "",
-      revealed: 0,
-    });
+    expect(dialogueText(run, "line")).toBe("");
+    expect(dialogueCard(run, "line").revealed).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
 
-    run.advanceDialogue("line");
     await vi.advanceTimersByTimeAsync(0);
-    expect(run.blockState("line")).toBe("completed");
+    const dialogue = dialogueCard(run, "line");
+    expect(typeof dialogue.confirm).toBe("function");
+    dialogue.confirm!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.blockState("line~0")).toBe("completed");
     run.session.dispose();
   });
 
-  it("clears the typewriter timer when the dialogue is confirmed", async () => {
+  it("enables confirmation after reveal completes and removes the stage on confirmation", async () => {
     const run = setup([
       placement({
         id: "line",
         data: {
-          message: "a long message",
+          message: "hi",
           x: 0,
           y: 0,
           w: 1,
           h: 1,
           rectUnit: "span",
-          charsPerSecond: 1,
+          charsPerSecond: 10,
         },
       }),
     ]);
 
     run.session.start();
+    await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(1);
+    expect(dialogueCard(run, "line").confirm).toBeNull();
 
-    run.advanceDialogue("line");
+    await vi.advanceTimersByTimeAsync(1000);
 
     expect(vi.getTimerCount()).toBe(0);
+    const dialogue = dialogueCard(run, "line");
+    expect(dialogue.revealed).toBe(2);
+    expect(typeof dialogue.confirm).toBe("function");
+    dialogue.confirm!();
+
     expect(run.stage.getState().items).toEqual([]);
     await vi.advanceTimersByTimeAsync(0);
-    expect(run.blockState("line")).toBe("completed");
+    expect(run.blockState("line~0")).toBe("completed");
     run.session.dispose();
   });
 
-  it("clears a pending typewriter timer on disposal", () => {
+  it("clears a pending reader frame timer on disposal", async () => {
     const run = setup([
       placement({
         id: "line",
@@ -1585,16 +1611,26 @@ describe("TimelineSession", () => {
     ]);
 
     run.session.start();
+    await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(1);
+    const notified = run.snapshot();
+    const live = run.session.snapshot;
 
     run.session.dispose();
 
     expect(vi.getTimerCount()).toBe(0);
     expect(run.stage.getState().items).toEqual([]);
     expect(run.finalized).toEqual(["line"]);
+
+    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(run.snapshot()).toEqual(notified);
+    expect(run.session.snapshot).toEqual(live);
+    expect(run.stage.getState().items).toEqual([]);
   });
 
-  it("keeps typewriter timers independent for simultaneous dialogue executions", async () => {
+  it("keeps reader frame timers independent for simultaneous dialogue executions", async () => {
     const text = {
       message: "abcd",
       x: 0,
@@ -1613,25 +1649,20 @@ describe("TimelineSession", () => {
     ]);
 
     run.session.start();
+    await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(2);
 
-    const slow = run.startedInstances.find(
-      (started) => started.placement.id === "slow",
-    )!;
-    const fast = run.startedInstances.find(
-      (started) => started.placement.id === "fast",
-    )!;
-    const dialogue = (instance: ExecutionInstance) =>
-      stagePrimitive(run, instance.id) as StageDialogueCard;
+    await vi.advanceTimersByTimeAsync(300);
+    const slow = dialogueCard(run, "slow");
+    const fast = dialogueCard(run, "fast");
+    expect(slow.revealed).toBeGreaterThan(0);
+    expect(fast.revealed).toBeGreaterThan(slow.revealed);
+    expect(fast.confirm).not.toBeNull();
+    expect(slow.confirm).toBeNull();
 
-    await vi.advanceTimersByTimeAsync(100);
-    expect(dialogue(slow).revealed).toBe(1);
-    expect(dialogue(fast).revealed).toBe(2);
-
-    await vi.advanceTimersByTimeAsync(200);
-    expect(dialogue(slow).revealed).toBe(3);
-    expect(dialogue(fast).revealed).toBe(text.message.length);
-    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(dialogueCard(run, "slow").revealed).toBe(text.message.length);
+    expect(vi.getTimerCount()).toBe(0);
 
     run.session.dispose();
     expect(vi.getTimerCount()).toBe(0);
@@ -1643,7 +1674,8 @@ describe("TimelineSession", () => {
         placement({
           id: "line",
           start: 3,
-          slotBindings: { message: "caption" },
+          data: { message: "<% message %>" },
+          slotBindings: { "arg:message": "caption" },
         }),
       ],
       120,
@@ -1659,10 +1691,7 @@ describe("TimelineSession", () => {
     run.session.start();
 
     expect(run.snapshot()?.time).toBe(3);
-    const instance = run.startedInstances.find(
-      (started) => started.placement.id === "line",
-    )!;
-    expect(stagePrimitive(run, instance.id)).toMatchObject({ text: "latest" });
+    expect(dialogueText(run, "line")).toBe("latest");
     run.session.dispose();
   });
 
@@ -1672,7 +1701,8 @@ describe("TimelineSession", () => {
         placement({
           id: "line",
           start: 1,
-          slotBindings: { message: "caption" },
+          data: { message: "<% message %>" },
+          slotBindings: { "arg:message": "caption" },
         }),
       ],
       120,
@@ -1687,10 +1717,7 @@ describe("TimelineSession", () => {
 
     run.session.start();
 
-    const instance = run.startedInstances.find(
-      (started) => started.placement.id === "line",
-    )!;
-    expect(stagePrimitive(run, instance.id)).toMatchObject({ text: "at start" });
+    expect(dialogueText(run, "line")).toBe("at start");
     run.session.dispose();
   });
 
@@ -1701,7 +1728,8 @@ describe("TimelineSession", () => {
           id: "line",
           start: 1,
           length: 1,
-          slotBindings: { message: "caption" },
+          data: { message: "<% message %>" },
+          slotBindings: { "arg:message": "caption" },
         }),
       ],
       120,
@@ -1719,9 +1747,8 @@ describe("TimelineSession", () => {
 
     const texts: string[] = [];
     for (let iteration = 0; iteration < 3; iteration += 1) {
-      const instance = run.startedInstances[run.startedInstances.length - 1]!;
-      texts.push((stagePrimitive(run, instance.id) as StageDialogueCard).text);
-      run.advanceDialogue("line");
+      texts.push(dialogueText(run, "line"));
+      await run.advanceDialogue("line");
       await vi.advanceTimersByTimeAsync(0);
     }
 
@@ -1729,12 +1756,13 @@ describe("TimelineSession", () => {
     expect(run.snapshot()?.phase).toBe("finished");
   });
 
-  it("rejects start for a dialogue message bound to a numeric slot", () => {
+  it("interpolates a numeric slot into a mixed dialogue argument", () => {
     const run = setup(
       [
         placement({
           id: "line",
-          slotBindings: { message: "count" },
+          data: { message: "<% message %>" },
+          slotBindings: { "arg:message": "count" },
         }),
       ],
       120,
@@ -1746,17 +1774,19 @@ describe("TimelineSession", () => {
       ],
     );
 
-    expect(() => run.session.start()).toThrow();
-    expect(run.startedInstances).toEqual([]);
-    expect(run.stage.getState().items).toEqual([]);
+    run.session.start();
+
+    expect(dialogueText(run, "line")).toBe("7");
+    run.session.dispose();
   });
 
-  it("rejects start for an uninitialized dialogue message slot", () => {
+  it("rejects start for an uninitialized dialogue argument slot", () => {
     const run = setup(
       [
         placement({
           id: "line",
-          slotBindings: { message: "empty-text" },
+          data: { message: "<% message %>" },
+          slotBindings: { "arg:message": "empty-text" },
         }),
       ],
       120,
@@ -1769,13 +1799,14 @@ describe("TimelineSession", () => {
     expect(run.stage.getState().items).toEqual([]);
   });
 
-  it("rejects start for a later-initialized dialogue message slot", () => {
+  it("rejects start for a later-initialized dialogue argument slot", () => {
     const run = setup(
       [
         placement({
           id: "line",
           start: 0,
-          slotBindings: { message: "late-text" },
+          data: { message: "<% message %>" },
+          slotBindings: { "arg:message": "late-text" },
         }),
       ],
       120,
@@ -1792,13 +1823,14 @@ describe("TimelineSession", () => {
     expect(run.stage.getState().items).toEqual([]);
   });
 
-  it("rejects start for a dialogue message slot local to another track", () => {
+  it("rejects start for a dialogue argument slot local to another track", () => {
     const run = setup(
       [
         placement({
           id: "line",
           trackId: DEFAULT_TRACKS[0].id,
-          slotBindings: { message: "other-track-text" },
+          data: { message: "<% message %>" },
+          slotBindings: { "arg:message": "other-track-text" },
         }),
       ],
       120,
@@ -2838,6 +2870,397 @@ describe("addition blocks", () => {
   });
 });
 
+describe("dialogue stage confirmation capability", () => {
+  it("enables confirmation on the matching dialogue primitive only", () => {
+    const stage = createStageStore();
+    const document: TagNode = {
+      type: "tag",
+      name: "span",
+      children: [{ type: "text", content: "done" }],
+    };
+    stage.getState().addDialogue({
+      id: "dialogue-1",
+      type: "dialogue",
+      layer: "screen",
+      label: "Dialogue @0",
+      document,
+      revealed: 4,
+      x: 0,
+      y: 0,
+      w: 1,
+      h: 1,
+      unit: "span",
+      confirm: null,
+    });
+    stage.getState().addRectangle({
+      id: "rectangle-1",
+      type: "rectangle",
+      layer: "screen",
+      x: 0,
+      y: 0,
+      w: 1,
+      h: 1,
+      unit: "span",
+      color: DEFAULT_RECT_COLOR,
+    });
+    const confirm = vi.fn();
+    const actions = stage.getState();
+
+    actions.enableDialogueConfirmation("dialogue-1", confirm);
+
+    const updated = stage
+      .getState()
+      .items.find(
+        (item): item is StageDialogueCard => item.id === "dialogue-1",
+      )!;
+    expect(updated.confirm).toBe(confirm);
+    expect(updated.document).toBe(document);
+    expect(stage.getState().items.filter((item) => item.id === "rectangle-1"))
+      .toHaveLength(1);
+  });
+});
+
+describe("dialogue reader phases", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  function phaseDialogue(
+    id: string,
+    message: string,
+    phaseLengths: number[],
+    phaseMarkers: string[],
+    length = phaseLengths.reduce((sum, value) => sum + value, 0),
+  ): Placement {
+    return placement({
+      id,
+      start: 0,
+      length,
+      data: {
+        message,
+        phaseLengths,
+        phaseMarkers,
+        charsPerSecond: 100,
+      },
+    });
+  }
+
+  it("holds a two-phase dialogue at a marker until an independent track barrier clears", async () => {
+    const run = setup([
+      phaseDialogue("line", "A[go]B", [1, 1], ["go"], 2),
+      placement({
+        id: "gate",
+        trackId: DEFAULT_TRACKS[1].id,
+        kind: "wait",
+        start: 0,
+        length: 1,
+        duration: 3,
+      }),
+    ]);
+
+    run.session.start();
+    const initial = dialogueCard(run, "line");
+    expect(flattenText(initial.document)).toBe("AB");
+    expect(initial.revealed).toBe(0);
+    expect(initial.confirm).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(16);
+
+    const held = dialogueCard(run, "line");
+    expect(held.id).toBe(initial.id);
+    expect(held.revealed).toBe(1);
+    expect(held.confirm).toBeNull();
+    expect(held.document).toEqual(initial.document);
+    expect(run.blockState("line~0")).toBe("completed");
+    expect(run.blockState("line~1")).toBe("pending");
+    expect(run.snapshot()?.time).toBe(0);
+    expect(run.snapshot()?.blockingBlockIds).toEqual(["gate"]);
+
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(dialogueCard(run, "line").revealed).toBe(1);
+    expect(dialogueCard(run, "line").confirm).toBeNull();
+    expect(run.blockState("line~1")).toBe("pending");
+
+    await vi.advanceTimersByTimeAsync(1200);
+    await vi.advanceTimersByTimeAsync(16);
+
+    const resumed = dialogueCard(run, "line");
+    expect(run.blockState("line~1")).toBe("running");
+    expect(resumed.id).toBe(initial.id);
+    expect(resumed.revealed).toBe(2);
+    expect(flattenText(resumed.document)).toBe("AB");
+    expect(typeof resumed.confirm).toBe("function");
+    expect(run.snapshot()?.phase).toBe("running");
+
+    resumed.confirm!();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(run.snapshot()?.phase).toBe("finished");
+    expect(run.snapshot()?.time).toBe(2);
+    run.session.dispose();
+  });
+
+  it("advances one phase per beginning, adjacent, and duplicate marker occurrence", async () => {
+    const run = setup([
+      phaseDialogue(
+        "line",
+        "[start][near]A[dup]B[dup]C",
+        [1, 1, 1, 1, 1],
+        ["start", "near", "dup", "dup"],
+        5,
+      ),
+    ]);
+
+    run.session.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(run.blockState("line~0")).toBe("completed");
+    expect(run.blockState("line~1")).toBe("completed");
+    expect(run.blockState("line~2")).toBe("running");
+    expect(run.snapshot()?.time).toBe(2);
+    expect(dialogueCard(run, "line").revealed).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(16);
+
+    expect(run.blockState("line~2")).toBe("completed");
+    expect(run.blockState("line~3")).toBe("running");
+    expect(run.snapshot()?.time).toBe(3);
+    expect(dialogueCard(run, "line").revealed).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(16);
+
+    expect(run.blockState("line~3")).toBe("completed");
+    expect(run.blockState("line~4")).toBe("running");
+    expect(run.snapshot()?.time).toBe(4);
+    expect(dialogueCard(run, "line").revealed).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(16);
+
+    const completed = dialogueCard(run, "line");
+    expect(completed.revealed).toBe(3);
+    expect(typeof completed.confirm).toBe("function");
+    expect(run.snapshot()?.phase).toBe("running");
+    expect(run.snapshot()?.time).toBe(4);
+
+    completed.confirm!();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(run.snapshot()?.phase).toBe("finished");
+    expect(run.snapshot()?.time).toBe(5);
+    run.session.dispose();
+  });
+
+  it("waits for the final empty segment before enabling OK at an end marker", async () => {
+    const run = setup([
+      phaseDialogue("line", "hi[end]", [1, 1], ["end"], 2),
+      placement({
+        id: "gate",
+        trackId: DEFAULT_TRACKS[1].id,
+        kind: "wait",
+        start: 0,
+        length: 1,
+        duration: 3,
+      }),
+    ]);
+
+    run.session.start();
+
+    await vi.advanceTimersByTimeAsync(16);
+    await vi.advanceTimersByTimeAsync(16);
+
+    const waiting = dialogueCard(run, "line");
+    expect(flattenText(waiting.document)).toBe("hi");
+    expect(waiting.revealed).toBe(2);
+    expect(waiting.confirm).toBeNull();
+    expect(run.blockState("line~0")).toBe("completed");
+    expect(run.blockState("line~1")).toBe("pending");
+    expect(run.snapshot()?.time).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(1500);
+
+    const ready = dialogueCard(run, "line");
+    expect(run.snapshot()?.time).toBe(1);
+    expect(run.blockState("line~1")).toBe("running");
+    expect(typeof ready.confirm).toBe("function");
+    expect(run.snapshot()?.phase).toBe("running");
+
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(run.snapshot()?.phase).toBe("running");
+    ready.confirm!();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(run.snapshot()?.phase).toBe("finished");
+    run.session.dispose();
+  });
+
+  it("keeps interpolated markup-like text literal while rendering authored tags", () => {
+    const run = setup([
+      placement({
+        id: "line",
+        start: 0,
+        length: 1,
+        data: {
+          message: "{red}Hi <% who %>{/red}",
+          arguments: { "arg:who": "<b>[tag]</b>" },
+          phaseLengths: [1],
+          phaseMarkers: [],
+          charsPerSecond: 100,
+        },
+      }),
+    ]);
+
+    run.session.start();
+
+    const document = dialogueCard(run, "line").document;
+    expect(document.type).toBe("tag");
+    expect(document.name).toBe("span");
+    const colored = document.children.find(
+      (child) => child.type === "tag" && child.props?.color === "red",
+    );
+    expect(colored).toBeDefined();
+    expect(flattenText(document)).toBe("Hi <b>[tag]</b>");
+    expect(flattenText(colored!)).toBe("Hi <b>[tag]</b>");
+    expect(run.blockState("line~1")).toBeUndefined();
+    run.session.dispose();
+  });
+
+  it("captures argument values at the first start without rereading across phases", async () => {
+    const run = setup(
+      [
+        placement({
+          id: "line",
+          start: 0,
+          length: 2,
+          data: {
+            message: "<% who %>[next]!",
+            phaseLengths: [1, 1],
+            phaseMarkers: ["next"],
+            charsPerSecond: 100,
+          },
+          slotBindings: { "arg:who": "who" },
+        }),
+      ],
+      120,
+      createStageStore(),
+      [
+        stringSlot("who", DEFAULT_TRACKS[0].id, [
+          { boundary: 0, path: [], value: "first" },
+          { boundary: 1, path: [], value: "second" },
+        ]),
+      ],
+    );
+
+    run.session.start();
+    expect(dialogueText(run, "line")).toBe("first!");
+
+    await vi.advanceTimersByTimeAsync(200);
+
+    const completed = dialogueCard(run, "line");
+    expect(dialogueText(run, "line")).toBe("first!");
+    expect(completed.revealed).toBe(6);
+    expect(typeof completed.confirm).toBe("function");
+    expect(run.snapshot()?.time).toBe(1);
+
+    completed.confirm!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.snapshot()?.phase).toBe("finished");
+    run.session.dispose();
+  });
+
+  it("disposes while waiting at a phase barrier without resuming the reader", async () => {
+    const run = setup([
+      phaseDialogue("line", "A[go]B", [1, 1], ["go"], 2),
+      placement({
+        id: "gate",
+        trackId: DEFAULT_TRACKS[1].id,
+        kind: "wait",
+        start: 0,
+        length: 1,
+        duration: 3,
+      }),
+    ]);
+
+    run.session.start();
+    await vi.advanceTimersByTimeAsync(16);
+
+    expect(run.blockState("line~0")).toBe("completed");
+    expect(run.blockState("line~1")).toBe("pending");
+    expect(dialogueCard(run, "line").revealed).toBe(1);
+
+    const notified = run.snapshot();
+    const live = run.session.snapshot;
+    run.session.dispose();
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(run.stage.getState().items).toEqual([]);
+    expect(run.finalized).toContain("line");
+
+    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(run.snapshot()).toEqual(notified);
+    expect(run.session.snapshot).toEqual(live);
+    expect(run.stage.getState().items).toEqual([]);
+    expect(run.blockState("line~1")).toBe("pending");
+  });
+
+  it("fails while waiting at a phase barrier without resuming or leaving timers", async () => {
+    const run = setup([
+      phaseDialogue("line", "A[go]B", [1, 1], ["go"], 2),
+      placement({
+        id: "gate",
+        trackId: DEFAULT_TRACKS[1].id,
+        kind: "wait",
+        start: 0,
+        length: 1,
+        duration: 3,
+      }),
+    ]);
+    const definition = blockDefinition("wait");
+    const createExecution = definition.createExecution.bind(definition);
+    const gateExecution = deferred();
+    vi.spyOn(definition, "createExecution").mockImplementation((context, block) => {
+      const instance = createExecution(context, block);
+      if (block.id === "gate") {
+        vi.spyOn(instance, "startPhase").mockReturnValue({
+          execution: gateExecution.promise,
+        });
+      }
+      return instance;
+    });
+
+    run.session.start();
+    await vi.advanceTimersByTimeAsync(16);
+
+    expect(run.blockState("line~0")).toBe("completed");
+    expect(run.blockState("line~1")).toBe("pending");
+
+    gateExecution.reject(new Error("gate failed"));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(run.session.snapshot.phase).toBe("failed");
+    expect(run.stage.getState().items).toEqual([]);
+    expect(run.finalized.filter((id) => id === "line")).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    const failed = run.session.snapshot;
+    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(run.session.snapshot).toEqual(failed);
+    expect(run.stage.getState().items).toEqual([]);
+    expect(run.blockState("line~1")).toBe("pending");
+  });
+});
+
 describe("string output blocks", () => {
   let definition: BlockDefinition;
 
@@ -2878,8 +3301,8 @@ describe("string output blocks", () => {
           kind: "dialogue",
           start: 1,
           length: 1,
-          data: { message: "literal" },
-          slotBindings: { message: "message" },
+          data: { message: "<% message %>" },
+          slotBindings: { "arg:message": "message" },
         }),
         placement({
           id: "after",
@@ -2887,8 +3310,8 @@ describe("string output blocks", () => {
           kind: "dialogue",
           start: 3,
           length: 1,
-          data: { message: "literal" },
-          slotBindings: { message: "message" },
+          data: { message: "<% message %>" },
+          slotBindings: { "arg:message": "message" },
         }),
       ],
       120,
@@ -2904,27 +3327,27 @@ describe("string output blocks", () => {
 
     expect(run.snapshot()?.time).toBe(0);
     expect(run.blockState("producer")).toBe("running");
-    expect(run.blockState("inside")).toBe("pending");
+    expect(run.blockState("inside~0")).toBe("pending");
 
     await vi.advanceTimersByTimeAsync(0);
 
     expect(run.blockState("producer")).toBe("completed");
     expect(run.snapshot()?.time).toBe(0);
-    expect(run.blockState("inside")).toBe("pending");
+    expect(run.blockState("inside~0")).toBe("pending");
 
     await vi.advanceTimersByTimeAsync(500);
 
     expect(run.snapshot()?.time).toBe(1);
     expect(dialogueText(run, "inside")).toBe("initial text");
 
-    run.advanceDialogue("inside");
+    await run.advanceDialogue("inside");
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(500);
 
     expect(run.snapshot()?.time).toBe(3);
     expect(dialogueText(run, "after")).toBe("produced text");
 
-    run.advanceDialogue("after");
+    await run.advanceDialogue("after");
     await vi.advanceTimersByTimeAsync(0);
     expect(run.snapshot()?.phase).toBe("finished");
     run.session.dispose();

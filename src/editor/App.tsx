@@ -56,6 +56,7 @@ import { loopLevelColor } from "./loop-colors";
 import { TimelineSession, slotReads, slotWrites } from "./execution";
 import { Stage } from "./Stage";
 import { TimelineFadeSurface, readTimelineFades } from "./timeline-fades";
+import { TimelinePhaseBoundaries } from "./timeline-phase-boundaries";
 import { createStageStore } from "./stage-state";
 import { compilePlacement, definitionBlocks, phaseOffsets } from "./execution-definition";
 import { slotValueRail } from "./slot-value-rail";
@@ -2614,6 +2615,7 @@ function BlockView({
           phasePositions={phasePositionsForBlock}
         />
       )}
+      <TimelinePhaseBoundaries phasePositions={phasePositionsForBlock} />
       <span className="block-label">
         <BlockIcon name={definition.icon} size={12} aria-hidden="true" />
         <span className="block-label-text">{definition.label}</span>

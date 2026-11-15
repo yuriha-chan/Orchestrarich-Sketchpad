@@ -10,6 +10,7 @@ import {
 import { blockDefinition } from "../blocks/builtin-blocks";
 import type { ExecutionInstance } from "../core/blocks/runtime";
 import type { StageDialogueCard } from "../core/blocks/presentation";
+import { flattenText } from "../core/text/styled-text";
 import type {
   NumericSlot,
   Slot,
@@ -24,6 +25,17 @@ import { useExperimentStore } from "./store";
 interface FormatData {
   readonly format: string;
   readonly arguments: Readonly<Record<string, number | string>>;
+}
+
+function dialogueDataForMessage(message: string) {
+  const definition = blockDefinition("dialogue");
+  const field = definition.fields.find(
+    (candidate) => candidate.kind === "text" && candidate.key === "message",
+  );
+  if (field?.kind !== "text") {
+    throw new Error("Dialogue message field is missing");
+  }
+  return field.commit(definition.createData(1), message);
 }
 
 function definition(): BlockDefinition<FormatData> {
@@ -238,6 +250,7 @@ function blockPlacement(
     trackId?: string;
     start?: number;
     length?: number;
+    data?: unknown;
     slotBindings?: Partial<Record<string, string>>;
   } = {},
 ): Placement {
@@ -249,7 +262,7 @@ function blockPlacement(
     length: toInteger(length),
     cooperativeSkip: false,
     kind,
-    data: blockDefinition(kind).createData(length),
+    data: options.data ?? blockDefinition(kind).createData(length),
     ...(options.slotBindings === undefined
       ? {}
       : { slotBindings: options.slotBindings }),
@@ -303,8 +316,20 @@ function setup(placements: readonly Placement[], slots: readonly Slot[] = []) {
     snapshot: () => snapshot,
     blockState: (id: string) =>
       snapshot?.blocks.find((block) => block.id === id)?.state,
-    dialogueText: (placementId: string) => dialogueFor(placementId).text,
-    advanceDialogue: (placementId: string) => dialogueFor(placementId).confirm(),
+    dialogueText: (placementId: string) =>
+      flattenText(dialogueFor(placementId).document),
+    advanceDialogue: async (placementId: string) => {
+      for (let attempt = 0; attempt < 2000; attempt += 1) {
+        const dialogue = dialogueFor(placementId);
+        if (dialogue.confirm !== null) {
+          dialogue.confirm();
+          await vi.advanceTimersByTimeAsync(0);
+          return;
+        }
+        await vi.advanceTimersByTimeAsync(16);
+      }
+      throw new Error(`Dialogue "${placementId}" did not enable confirmation`);
+    },
   };
 }
 
@@ -537,7 +562,8 @@ describe("format execution", () => {
     const reader = blockPlacement("dialogue", "reader", {
       start: 1,
       length: 1,
-      slotBindings: { message: "message" },
+      data: dialogueDataForMessage("<% message %>"),
+      slotBindings: { "arg:message": "message" },
     });
     const run = setup([producer, reader], [stringSlot("message")]);
 
@@ -566,7 +592,8 @@ describe("format execution", () => {
     const reader = blockPlacement("dialogue", "reader", {
       start: 1,
       length: 1,
-      slotBindings: { message: "message" },
+      data: dialogueDataForMessage("<% message %>"),
+      slotBindings: { "arg:message": "message" },
     });
     const run = setup([producer, reader], [stringSlot("message")]);
 
@@ -589,7 +616,8 @@ describe("format execution", () => {
     const reader = blockPlacement("dialogue", "reader", {
       start: 1,
       length: 1,
-      slotBindings: { message: "result" },
+      data: dialogueDataForMessage("<% message %>"),
+      slotBindings: { "arg:message": "result" },
     });
     const run = setup(
       [producer, reader],
@@ -620,13 +648,15 @@ describe("format execution", () => {
     const firstReader = blockPlacement("dialogue", "first-reader", {
       start: 1,
       length: 1,
-      slotBindings: { message: "first" },
+      data: dialogueDataForMessage("<% message %>"),
+      slotBindings: { "arg:message": "first" },
     });
     const secondReader = blockPlacement("dialogue", "second-reader", {
       trackId: DEFAULT_TRACKS[1].id,
       start: 1,
       length: 1,
-      slotBindings: { message: "second" },
+      data: dialogueDataForMessage("<% message %>"),
+      slotBindings: { "arg:message": "second" },
     });
     const run = setup(
       [first, second, firstReader, secondReader],
@@ -659,13 +689,15 @@ describe("format execution", () => {
       trackId: DEFAULT_TRACKS[1].id,
       start: 1,
       length: 1,
-      slotBindings: { message: "message" },
+      data: dialogueDataForMessage("<% message %>"),
+      slotBindings: { "arg:message": "message" },
     });
     const after = blockPlacement("dialogue", "after", {
       trackId: DEFAULT_TRACKS[1].id,
       start: 3,
       length: 1,
-      slotBindings: { message: "message" },
+      data: dialogueDataForMessage("<% message %>"),
+      slotBindings: { "arg:message": "message" },
     });
     const run = setup(
       [producer, gate, inside, after],
@@ -683,7 +715,7 @@ describe("format execution", () => {
 
     expect(run.blockState("producer")).toBe("completed");
     expect(run.snapshot()?.time).toBe(0);
-    expect(run.blockState("inside")).toBe("pending");
+    expect(run.blockState("inside~0")).toBe("pending");
 
     await vi.advanceTimersByTimeAsync(500);
 
@@ -691,7 +723,7 @@ describe("format execution", () => {
     expect(run.dialogueText("inside")).toBe("initial text");
 
     await vi.advanceTimersByTimeAsync(500);
-    run.advanceDialogue("inside");
+    await run.advanceDialogue("inside");
     await vi.advanceTimersByTimeAsync(0);
 
     expect(run.snapshot()?.time).toBe(3);
@@ -700,7 +732,7 @@ describe("format execution", () => {
     );
 
     await vi.advanceTimersByTimeAsync(1500);
-    run.advanceDialogue("after");
+    await run.advanceDialogue("after");
     await vi.advanceTimersByTimeAsync(0);
     expect(run.snapshot()?.phase).toBe("finished");
     run.session.dispose();
@@ -733,7 +765,8 @@ describe("format execution", () => {
     const reader = blockPlacement("dialogue", "reader", {
       start: 1,
       length: 1,
-      slotBindings: { message: outSlot },
+      data: dialogueDataForMessage("<% message %>"),
+      slotBindings: { "arg:message": outSlot },
     });
     const run = setup(
       [blockById(id)!, reader],

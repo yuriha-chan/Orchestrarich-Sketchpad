@@ -1,5 +1,9 @@
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { Check, Clapperboard, MessageSquare } from "lucide-react";
+import {
+  revealStyledNode,
+  type StyledNode,
+} from "../core/text/styled-text";
 import type {
   StageAnimationCard,
   StageDialogueCard,
@@ -12,9 +16,22 @@ function stageSize(unit: StageDialogueCard["unit"], value: number): string {
     : `${value}px`;
 }
 
+function styledNode(node: StyledNode): ReactNode {
+  if (node.type === "text") {
+    return node.content;
+  }
+  const color = node.props?.color;
+  return (
+    <span style={color === undefined ? undefined : { color }}>
+      {node.children.map((child, index) => (
+        <Fragment key={index}>{styledNode(child)}</Fragment>
+      ))}
+    </span>
+  );
+}
+
 export function DialogueStage({ card }: { readonly card: StageDialogueCard }) {
-  const characters = Array.from(card.text);
-  const complete = card.revealed >= characters.length;
+  const revealed = revealStyledNode(card.document, card.revealed);
   return (
     <div
       className="stage-dialogue"
@@ -29,10 +46,8 @@ export function DialogueStage({ card }: { readonly card: StageDialogueCard }) {
         <MessageSquare size={12} aria-hidden="true" />
         {card.label}
       </span>
-      <p className="stage-dialogue-text">
-        {characters.slice(0, card.revealed).join("")}
-      </p>
-      {complete ? (
+      <p className="stage-dialogue-text">{styledNode(revealed)}</p>
+      {card.confirm !== null ? (
         <button type="button" className="stage-ok" onClick={card.confirm}>
           <Check size={14} aria-hidden="true" />
           OK
