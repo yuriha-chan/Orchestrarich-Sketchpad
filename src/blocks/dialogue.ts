@@ -101,7 +101,7 @@ function messageError(message: string): string | null {
 
 const messageField: TextPanelField<DialogueData> = {
   kind: "text",
-  section: "input",
+  section: "block",
   key: "message",
   label: "Message",
   value: (data) => data.message,
@@ -116,7 +116,6 @@ function argumentField(identifier: string) {
     section: "input",
     key,
     label: identifier,
-    slot: true,
     value: (data) => data.arguments[key],
     commit: (data, value) => ({
       ...data,

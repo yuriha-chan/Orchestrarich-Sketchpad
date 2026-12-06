@@ -40,7 +40,6 @@ function argumentField(argument: string): NumberPanelField<DynamicData> {
     section: "input",
     key: argument,
     label: argument.toUpperCase(),
-    slot: true,
     min: -1000,
     max: 1000,
     step: 1,
@@ -109,7 +108,6 @@ function mixedValueField(): ValuePanelField<MixedValueData> {
     section: "input",
     key: "value",
     label: "Value",
-    slot: true,
     value: (data) => data.value,
     commit: (data, value) => ({ ...data, value }),
   };

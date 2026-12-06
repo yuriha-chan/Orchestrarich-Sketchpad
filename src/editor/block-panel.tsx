@@ -103,7 +103,6 @@ function FieldView({
         <StringPropertyField
           placementId={block.id}
           field={field.key}
-          slotEnabled={field.slot === true}
           label={field.label}
           value={field.value(block.data)}
           valueKey={field.value(block.data)}
@@ -122,7 +121,7 @@ function FieldView({
         max: field.max,
         step: field.step ?? 1,
       };
-      if (field.section === "input" && field.slot) {
+      if (field.section === "input") {
         return (
           <SlotPropertyField
             placementId={block.id}

@@ -206,7 +206,6 @@ function mixedValueField(): ValuePanelField<MixedValueData> {
     section: "input",
     key: "value",
     label: "Value",
-    slot: true,
     value: (data) => data.value,
     commit: (data, value) => ({ ...data, value }),
   };
@@ -866,7 +865,6 @@ describe("TimelineSession", () => {
       section: "input",
       key: "x",
       label: "X",
-      slot: true,
       min: 0,
       max: 512,
       step: 0.25,

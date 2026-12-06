@@ -88,14 +88,12 @@ function renderNumber(
 function renderString(
   boundSlotId: string | undefined,
   editable = true,
-  slotEnabled = true,
   trackId: string = DEFAULT_TRACKS[0].id,
 ): string {
   return renderToStaticMarkup(
     <StringPropertyField
       placementId="placement-1"
       field="message"
-      slotEnabled={slotEnabled}
       label="Message"
       value="lazy dog"
       valueKey="lazy dog"
@@ -234,12 +232,13 @@ describe("string slot property field", () => {
     expect(html).toContain(`aria-checked="true" data-slot-id="${localId}"`);
   });
 
-  it("keeps a non-slot string as a literal text field without a variable control", () => {
-    const html = renderString(undefined, true, false);
+  it("always renders the variable control for a string input field", () => {
+    const html = renderString(undefined);
 
     expect(html).toContain('class="typed-badge is-string"');
     expect(html).toContain('value="lazy dog"');
-    expect(html).not.toContain("slot-source-toggle");
+    expect(html).toContain("slot-source-toggle");
+    expect(html).toContain('aria-label="Message source"');
   });
 });
 

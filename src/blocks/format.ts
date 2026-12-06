@@ -54,7 +54,6 @@ function argumentField(identifier: string) {
     section: "input",
     key,
     label: identifier,
-    slot: true,
     value: (data) => data.arguments[key],
     commit: (data, value) => ({
       ...data,

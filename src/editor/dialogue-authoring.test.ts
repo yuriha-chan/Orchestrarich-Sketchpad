@@ -229,21 +229,11 @@ function phaseLengths(phases: readonly PhaseSpan[]): number[] {
 }
 
 describe("dialogue message authoring", () => {
-  it("exposes a non-slottable text message and no declared message input", () => {
-    const id = createDialogueAt(0, 6);
+  it("exposes the message as a Block text field", () => {
     const field = messageText();
 
     expect(field).toMatchObject({ key: "message", kind: "text" });
-    expect((field as { slot?: unknown }).slot).toBeUndefined();
-    expect(
-      effectiveSlotProperties(dialogueDefinition(), dataOf(id)).map(
-        (property) => property.key,
-      ),
-    ).not.toContain("message");
-
-    const stringSlot = addSlot(null, "string");
-    useExperimentStore.getState().setSlotBinding(id, "message", stringSlot);
-    expect(requiredBlock(id).slotBindings?.message).toBeUndefined();
+    expect(field.section).toBe("block");
   });
 
   it("declares mixed argument fields and commits their typed values and bindings", () => {
@@ -258,7 +248,6 @@ describe("dialogue message authoring", () => {
       expect(field).toMatchObject({
         kind: "value",
         section: "input",
-        slot: true,
       });
     }
     expect(

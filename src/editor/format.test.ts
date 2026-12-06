@@ -371,7 +371,6 @@ describe("format definition", () => {
       const field = argumentField(data, label);
       expect(field.kind).toBe("value");
       expect(field.section).toBe("input");
-      expect(field.slot).toBe(true);
       expect(field.value(data)).toBe("");
     }
     expect(

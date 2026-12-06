@@ -50,7 +50,6 @@ function mixedValueField(): ValuePanelField<MixedValueData> {
     section: "input",
     key: "value",
     label: "Value",
-    slot: true,
     value: (data) => data.value,
     commit: (data, value) => ({ ...data, value }),
   };

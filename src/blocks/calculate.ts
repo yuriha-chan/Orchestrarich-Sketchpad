@@ -63,7 +63,6 @@ function argumentField(
     section: "input",
     key: argumentKey(identifier),
     label: identifier,
-    slot: true,
     min: -1000000,
     max: 1000000,
     value: (data) => data.arguments[argumentKey(identifier)],

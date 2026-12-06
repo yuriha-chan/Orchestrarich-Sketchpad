@@ -30,7 +30,6 @@ interface PanelFieldBase {
 export interface NumberPanelField<T> extends PanelFieldBase {
   readonly kind: "number";
   readonly section: "input" | "block";
-  readonly slot?: boolean;
   readonly value: (data: T) => number;
   readonly commit: (data: T, value: number) => T;
   readonly min: number;
@@ -42,7 +41,6 @@ export interface NumberPanelField<T> extends PanelFieldBase {
 export interface StringPanelField<T> extends PanelFieldBase {
   readonly kind: "string";
   readonly section: "input";
-  readonly slot?: boolean;
   readonly value: (data: T) => string;
   readonly commit: (data: T, value: string) => T;
 }
@@ -50,14 +48,13 @@ export interface StringPanelField<T> extends PanelFieldBase {
 export interface ValuePanelField<T> extends PanelFieldBase {
   readonly kind: "value";
   readonly section: "input";
-  readonly slot: true;
   readonly value: (data: T) => number | string;
   readonly commit: (data: T, value: number | string) => T;
 }
 
 export interface TextPanelField<T> extends PanelFieldBase {
   readonly kind: "text";
-  readonly section: "input" | "block";
+  readonly section: "block";
   readonly value: (data: T) => string;
   readonly commit: (data: T, value: string) => T;
   readonly error?: (data: T) => string | null;
@@ -101,7 +98,7 @@ export interface FadesPanelField<T> extends PanelFieldBase {
 
 export interface ChoicePanelField<T> extends PanelFieldBase {
   readonly kind: "choice";
-  readonly section: "input" | "block";
+  readonly section: "block";
   readonly value: (data: T) => string;
   readonly enabled: (context: EntryContext) => boolean;
   readonly choices: readonly {
@@ -126,7 +123,7 @@ export interface NotePanelField<T> extends PanelFieldBase {
 
 export interface CustomPanelField<T> extends PanelFieldBase {
   readonly kind: "custom";
-  readonly section: "input" | "block";
+  readonly section: "block";
   readonly render: ComponentType<FieldProps<T>>;
 }
 
@@ -218,21 +215,21 @@ export function deriveSlotProperties<T>(
         direction: "output",
         type: field.type ?? "number",
       });
-    } else if (field.kind === "number" && field.section === "input" && field.slot) {
+    } else if (field.kind === "number" && field.section === "input") {
       properties.push({
         key: field.key,
         label: field.label,
         direction: "input",
         type: "number",
       });
-    } else if (field.kind === "string" && field.section === "input" && field.slot) {
+    } else if (field.kind === "string") {
       properties.push({
         key: field.key,
         label: field.label,
         direction: "input",
         type: "string",
       });
-    } else if (field.kind === "value" && field.section === "input" && field.slot) {
+    } else if (field.kind === "value") {
       properties.push({
         key: field.key,
         label: field.label,

@@ -9,18 +9,11 @@ import type { Placement } from "../core/blocks/placement.ts";
 
 export type NumberInputSpec<T> = NumberPanelField<T> & {
   readonly section: "input";
-  readonly slot: true;
 };
 
-export type StringInputSpec<T> = StringPanelField<T> & {
-  readonly section: "input";
-  readonly slot: true;
-};
+export type StringInputSpec<T> = StringPanelField<T>;
 
-export type ValueInputSpec<T> = ValuePanelField<T> & {
-  readonly section: "input";
-  readonly slot: true;
-};
+export type ValueInputSpec<T> = ValuePanelField<T>;
 
 export function numberInput<T>(
   spec: NumberInputSpec<T>,

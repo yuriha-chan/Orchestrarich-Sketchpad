@@ -570,7 +570,6 @@ export function SlotPropertyField({
 export function StringPropertyField({
   placementId,
   field,
-  slotEnabled,
   label,
   value,
   valueKey,
@@ -582,7 +581,6 @@ export function StringPropertyField({
 }: {
   placementId: string;
   field: string;
-  slotEnabled: boolean;
   label: string;
   value: string;
   valueKey: string;
@@ -618,7 +616,7 @@ export function StringPropertyField({
         <span className="slot-value-label">{label}</span>
       </div>
       <div className="slot-value-row">
-        {slotEnabled && boundSlotId !== undefined ? (
+        {boundSlotId !== undefined ? (
           <span className="slot-value-name">{boundName}</span>
         ) : (
           <input
@@ -628,9 +626,7 @@ export function StringPropertyField({
             className="inspector-number"
             aria-label={ariaLabel}
             value={draft}
-            disabled={
-              !editable || (slotEnabled && boundSlotId !== undefined)
-            }
+            disabled={!editable}
             onChange={(event) => setDraft(event.target.value)}
             onBlur={commit}
             onKeyDown={(event) => {
@@ -641,20 +637,18 @@ export function StringPropertyField({
             }}
           />
         )}
-        {slotEnabled ? (
-          <SlotSourcePicker
-            label={ariaLabel}
-            type="string"
-            boundSlotId={boundSlotId}
-            local={source.local}
-            shared={source.shared}
-            missingBound={source.missingBound}
-            editable={editable}
-            onSelect={(slotId) =>
-              source.setSlotBinding(placementId, field, slotId)
-            }
-          />
-        ) : null}
+        <SlotSourcePicker
+          label={ariaLabel}
+          type="string"
+          boundSlotId={boundSlotId}
+          local={source.local}
+          shared={source.shared}
+          missingBound={source.missingBound}
+          editable={editable}
+          onSelect={(slotId) =>
+            source.setSlotBinding(placementId, field, slotId)
+          }
+        />
       </div>
     </div>
   );

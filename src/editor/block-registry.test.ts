@@ -12,6 +12,7 @@ import {
   type EntryContext,
   type NumberPanelField,
   type OutputPanelField,
+  type PanelField,
 } from "../blocks/block-definition";
 import { numberInput, numberOutput, stringOutput } from "../blocks/block-inputs";
 import { durationField } from "../blocks/duration-data";
@@ -334,11 +335,17 @@ describe("derived block panel", () => {
     expect(cameraSections[0].fields.map((field) => field.kind)).toEqual([
       "duration",
     ]);
+    const dialogueSections = panelSections(blockDefinition("dialogue"));
+    expect(dialogueSections.map((section) => section.section)).toEqual([
+      "input",
+      "block",
+    ]);
     expect(
-      panelSections(blockDefinition("dialogue"))[0].fields.map(
-        (field) => field.key,
-      ),
-    ).toEqual(["message", "x", "y", "w", "h"]);
+      dialogueSections[0].fields.map((field) => field.key),
+    ).toEqual(["x", "y", "w", "h"]);
+    expect(
+      dialogueSections[1].fields.map((field) => field.key),
+    ).toEqual(["message", "charsPerSecond", "units", "note"]);
   });
 
   it("groups each declared field once without reordering within a section", () => {
@@ -405,6 +412,102 @@ describe("derived block panel", () => {
     ]);
     expect(blockDefinition("camera").slotProperties).toEqual([]);
   });
+
+  it("derives assignable inputs by kind while block-only kinds stay non-assignable", () => {
+    interface CapabilityData {
+      count: number;
+      label: string;
+      mixed: number | string;
+    }
+
+    const numberInputField: PanelField<CapabilityData> = {
+      kind: "number",
+      section: "input",
+      key: "count",
+      label: "Count",
+      min: 0,
+      max: 10,
+      value: (data) => data.count,
+      commit: (data, value) => ({ ...data, count: value }),
+    };
+    const stringInputField: PanelField<CapabilityData> = {
+      kind: "string",
+      section: "input",
+      key: "label",
+      label: "Label",
+      value: (data) => data.label,
+      commit: (data, value) => ({ ...data, label: value }),
+    };
+    const valueInputField: PanelField<CapabilityData> = {
+      kind: "value",
+      section: "input",
+      key: "mixed",
+      label: "Mixed",
+      value: (data: CapabilityData) => data.mixed,
+      commit: (data: CapabilityData, value: number | string) => ({
+        ...data,
+        mixed: value,
+      }),
+    };
+
+    const blockNumber: PanelField<CapabilityData> = {
+      kind: "number",
+      section: "block",
+      key: "speed",
+      label: "Speed",
+      min: 0,
+      max: 10,
+      value: (data) => data.count,
+      commit: (data, value) => ({ ...data, count: value }),
+    };
+    const blockText: PanelField<CapabilityData> = {
+      kind: "text",
+      section: "block",
+      key: "note",
+      label: "Note",
+      value: (data) => data.label,
+      commit: (data, value) => ({ ...data, label: value }),
+    };
+    const blockChoice: PanelField<CapabilityData> = {
+      kind: "choice",
+      section: "block",
+      key: "mode",
+      label: "Mode",
+      value: (data) => data.label,
+      enabled: () => true,
+      choices: [
+        {
+          value: "a",
+          label: "A",
+          icon: "Calculator",
+          commit: (data) => data,
+        },
+      ],
+    };
+    const blockCustom: PanelField<CapabilityData> = {
+      kind: "custom",
+      section: "block",
+      key: "custom",
+      label: "Custom",
+      render: () => null,
+    };
+
+    expect(
+      deriveSlotProperties([
+        numberInputField,
+        stringInputField,
+        valueInputField,
+        blockNumber,
+        blockText,
+        blockChoice,
+        blockCustom,
+      ]),
+    ).toEqual([
+      { key: "count", label: "Count", direction: "input", type: "number" },
+      { key: "label", label: "Label", direction: "input", type: "string" },
+      { key: "mixed", label: "Mixed", direction: "input", type: "number|string" },
+    ]);
+  });
 });
 
 interface FreshInputData {
@@ -417,7 +520,6 @@ const freshLeftInput = {
   section: "input",
   key: "left",
   label: "Left",
-  slot: true,
   min: -10,
   max: 10,
   step: 1,
@@ -431,7 +533,6 @@ const freshRightInput = {
   section: "input",
   key: "right",
   label: "Right",
-  slot: true,
   min: 0,
   max: 10,
   step: 1,
@@ -999,7 +1100,6 @@ function typeNegativeAccessorAndCommit(): void {
     section: "input",
     key: "left",
     label: "Left",
-    slot: true,
     min: 0,
     max: 10,
     // @ts-expect-error accessor must return the declared number
